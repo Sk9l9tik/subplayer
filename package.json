@@ -1,0 +1,16 @@
+{
+  "name": "subplayer-enghelper",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/subtitles.test.cjs tests/background.test.cjs",
+    "test:browser": "node --test tests/browser.test.cjs tests/players.test.cjs tests/dialog.test.cjs tests/appearance.test.cjs tests/layout.test.cjs tests/dual.test.cjs tests/dual-modes.test.cjs",
+    "test:native": "python3 tests/native_test.py",
+    "lint:extension": "web-ext lint --source-dir extension",
+    "build:extension": "web-ext build --source-dir extension --artifacts-dir dist --overwrite-dest"
+  },
+  "devDependencies": {
+    "playwright": "^1.58.0",
+    "web-ext": "^10.8.0"
+  }
+}

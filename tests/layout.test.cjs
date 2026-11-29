@@ -1,0 +1,102 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { chromium, firefox } = require('playwright');
+
+async function launch() {
+  return process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? firefox.launch({ headless: true })
+    : chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+}
+async function inject(page) {
+  await page.evaluate(() => {
+    window.browser = { storage: {
+      local: { get: async () => ({ subtitleAppearance: { lineHeight: 1.35 } }) },
+      onChanged: { addListener(fn) { window.storageChanged = fn; } }
+    }, runtime: { onMessage: { addListener(fn) { window.extensionMessage = fn; } } } };
+  });
+  for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+  await page.locator('input[type=file]').setInputFiles({ name: 'layout.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\nOkay, now they are all physically connected. Step one is complete.\n') });
+  await page.getByRole('button', { name: 'Okay,', exact: true }).waitFor();
+}
+
+test('wrapped backgrounds join and bottom captions clear visible player controls', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
+    await page.setContent('<style>body{margin:0}.html5-video-player{position:relative;width:640px;height:360px}video{width:100%;height:100%}.ytp-chrome-bottom{position:absolute;bottom:12px;left:0;width:100%;height:64px;background:#555}</style><div class="html5-video-player"><video></video><div class="ytp-chrome-bottom"></div></div>');
+    await inject(page);
+    const caption = page.locator('.caption');
+    const controls = page.locator('.ytp-chrome-bottom');
+    const fragments = await page.locator('.caption-line').evaluate(el => Array.from(el.getClientRects(), r => ({ top: r.top, bottom: r.bottom })));
+    assert.ok(fragments.length >= 2, 'fixture must wrap');
+    for (let i = 1; i < fragments.length; i++) assert.ok(Math.abs(fragments[i].top - fragments[i - 1].bottom) <= 1, 'wrapped backgrounds must meet without gaps or overlap');
+    for (const settings of [{ lineHeight: 1 }, { lineHeight: 1.35 }, { size: 48, lineHeight: 1, fontFamily: 'serif', italic: true }, { size: 34, lineHeight: 2, weight: 700 }]) {
+      await page.evaluate(value => window.storageChanged({ subtitleAppearance: { newValue: value } }, 'local'), settings);
+      const boxes = await page.locator('.caption-line').evaluate(el => Array.from(el.getClientRects(), r => ({ top: r.top, bottom: r.bottom })));
+      assert.ok(boxes.length >= 2);
+      for (let i = 1; i < boxes.length; i++) assert.ok(Math.abs(boxes[i].top - boxes[i - 1].bottom) <= 1, `line fragments must meet for ${JSON.stringify(settings)}`);
+    }
+    await page.evaluate(() => window.storageChanged({ subtitleAppearance: { newValue: { lineHeight: 1.35 } } }, 'local'));
+    assert.ok((await caption.boundingBox()).y + (await caption.boundingBox()).height <= (await controls.boundingBox()).y, 'captions must clear controls');
+    await controls.evaluate(el => { el.style.height = '90px'; });
+    await page.waitForFunction(() => {
+      const caption = [...document.querySelectorAll('*')].find(el => el.shadowRoot)?.shadowRoot.querySelector('.caption');
+      return caption && caption.getBoundingClientRect().bottom <= document.querySelector('.ytp-chrome-bottom').getBoundingClientRect().top;
+    });
+    const stableBottom = await caption.evaluate(el => el.style.bottom);
+    for (const style of ['opacity:0', 'visibility:hidden', 'display:none', 'opacity:0;transform:translateY(30px)', 'opacity:1']) {
+      await controls.evaluate((el, style) => { el.style.cssText = style + ';height:90px'; }, style);
+      await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+      assert.equal(await caption.evaluate(el => el.style.bottom), stableBottom, 'YouTube controls must reserve stable space even while hidden');
+    }
+    await page.evaluate(() => window.storageChanged({ subtitleAppearance: { newValue: { alignment: 'top', topOffset: 17 } } }, 'local'));
+    assert.equal(await caption.evaluate(el => el.style.top), '17px');
+    assert.equal(await caption.evaluate(el => el.style.bottom), '');
+  } finally { await browser.close(); }
+});
+
+test('native controls reserve bottom space but unrelated player controls do not', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
+    await page.setContent('<div class="video-js"><video controls style="width:640px;height:360px"></video></div><div class="video-js"><div class="vjs-control-bar" style="position:fixed;bottom:0;height:300px;width:100%"></div></div>');
+    await inject(page);
+    const caption = page.locator('.caption');
+    assert.ok(await caption.evaluate(el => parseFloat(el.style.bottom)) >= 48, 'native player controls need a safe reserved area');
+    await page.locator('video').evaluate(el => { el.controls = false; });
+    await page.locator('video').dispatchEvent('resize');
+    await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+    assert.equal(await caption.evaluate(el => el.style.bottom), '24px');
+  } finally { await browser.close(); }
+});
+
+test('YouTube hover lookup does not chase fading player controls or repeatedly pause', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 900 } });
+    await page.setContent('<style>body{margin:80px 0}.html5-video-player{position:relative;width:800px;height:500px}video{width:100%;height:100%}.ytp-chrome-bottom{position:absolute;bottom:0;width:100%;height:64px}</style><div class="html5-video-player"><video></video><div class="ytp-chrome-bottom"></div></div>');
+    await inject(page);
+    await page.evaluate(() => {
+      window.pauseCalls = 0; window.lookups = 0;
+      document.querySelector('video').pause = () => { window.pauseCalls++; document.querySelector('.ytp-chrome-bottom').style.opacity = '0'; };
+      window.browser.runtime.sendMessage = async () => { window.lookups++; return { ok: true, result: { definition: 'A stable definition' } }; };
+    });
+    const word = page.getByRole('button', { name: 'Okay,', exact: true });
+    await word.hover();
+    assert.equal(await page.evaluate(() => window.pauseCalls), 0, 'plain hover must not pause');
+    await page.mouse.move(900, 800);
+    const before = await word.boundingBox();
+    await page.keyboard.down('Shift');
+    await word.hover();
+    await page.keyboard.up('Shift');
+    await page.getByText('A stable definition', { exact: true }).waitFor();
+    for (let i = 0; i < 6; i++) {
+      await page.locator('.ytp-chrome-bottom').evaluate((el, i) => { el.style.opacity = String(i % 2); }, i);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const after = await word.boundingBox();
+      assert.equal(after.y, before.y, 'hovered word must stay at its original position');
+    }
+    assert.equal(await page.evaluate(() => window.pauseCalls), 1);
+    assert.equal(await page.evaluate(() => window.lookups), 1);
+  } finally { await browser.close(); }
+});

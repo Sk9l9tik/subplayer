@@ -1,0 +1,7 @@
+node_modules/
+dist/
+native/build/
+native/enghelper-bridge
+native/config.json
+__pycache__/
+.cantrip/
