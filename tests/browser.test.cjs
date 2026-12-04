@@ -4,6 +4,34 @@ const { chromium, firefox } = require('playwright');
 
 const executablePath = process.env.SUBPLAYER_CHROMIUM;
 
+test('manual subtitle switch appears for ambiguous native tracks and cycles selected caption', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<video style="width:600px;height:300px"></video>');
+    await page.evaluate(() => {
+      window.browser = { runtime: { onMessage: { addListener(fn) { window.extensionMessage = fn; } } } };
+      const tracks = ['English', 'Russian'].map((label, index) => Object.assign(new EventTarget(), {
+        kind: 'subtitles', label, language: index ? 'ru' : 'en', mode: 'disabled', cues: [{}], activeCues: [{ text: label + ' caption' }]
+      }));
+      const list = Object.assign(new EventTarget(), { 0: tracks[0], 1: tracks[1], length: 2 });
+      Object.defineProperty(document.querySelector('video'), 'textTracks', { value: list });
+    });
+    await page.addScriptTag({ path: 'extension/subtitles.js' });
+    await page.addScriptTag({ path: 'extension/captions.js' });
+    await page.addScriptTag({ path: 'extension/appearance.js' });
+    await page.addScriptTag({ path: 'extension/content.js' });
+    await page.keyboard.press('Alt+Shift+O');
+    const switchButton = page.getByRole('button', { name: 'Switch subtitle track (English)', exact: true });
+    await switchButton.waitFor();
+    await switchButton.click();
+    await page.getByRole('button', { name: 'Switch subtitle track (Russian)', exact: true }).waitFor();
+    assert.equal(await page.locator('.caption').textContent(), 'Russian caption');
+  } finally { await browser.close(); }
+});
+
 test('imported subtitle delay and returning to site captions stay local to each video', async () => {
   const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
     ? await firefox.launch({ headless: true })
@@ -103,6 +131,54 @@ test('imported subtitle delay and returning to site captions stay local to each 
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+test('initial audio selection targets the clicked sentence and leaves media context on the timeline', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<video style="width:600px;height:300px"></video>');
+    await page.evaluate(() => {
+      const video = document.querySelector('video');
+      let currentTime = 3;
+      Object.defineProperty(video, 'currentTime', { configurable: true, get: () => currentTime, set: value => { currentTime = value; } });
+      Object.defineProperty(video, 'duration', { configurable: true, get: () => 12 });
+      video.pause = () => {};
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async request => request.action === 'lookup' ? { ok: true, result: {} } : { ok: true } } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.locator('input[type=file]').setInputFiles({ name: 'sentences.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:02,000 --> 00:00:10,000\nFirst sentence. Second sentence.\n') });
+    await page.getByRole('button', { name: 'Second', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Second', exact: true }).click();
+    await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+    await panel.waitFor();
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), 'Second sentence.');
+    assert.ok(Number(await panel.getByLabel('Audio start').inputValue()) > 2, 'clicked later sentence starts after the earlier sentence');
+    const cueText = 'First sentence. Second sentence.';
+    const wordTime = 2 + (cueText.indexOf('Second') + 'Second'.length / 2) / cueText.length * 8;
+    assert.equal(Number(await panel.getByLabel('Audio end').inputValue()), wordTime + 2.5);
+    const timeline = await panel.locator('.audio-range input').first().evaluate(input => ({ min: Number(input.min), max: Number(input.max), start: Number(input.value), end: Number(input.parentElement.querySelector('.audio-range-end').value) }));
+    assert.equal(timeline.min, 4);
+    assert.equal(timeline.max, wordTime + 4.5);
+    assert.equal((timeline.start + timeline.end) / 2, (timeline.min + timeline.max) / 2, 'selected sentence is centered in the visible media context');
+    assert.ok(timeline.start > timeline.min && timeline.end < timeline.max, 'selected sentence is a subinterval within available media context');
+
+    await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.locator('input[type=file]').setInputFiles({ name: 'single.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:02,000 --> 00:00:04,000\nOne known sentence.\n') });
+    await page.getByRole('button', { name: 'One', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'One', exact: true }).click();
+    await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+    const singlePanel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+    await singlePanel.waitFor();
+    assert.equal(await singlePanel.locator('[name=sentence]').inputValue(), 'One known sentence.');
+    assert.equal(Number(await singlePanel.getByLabel('Audio start').inputValue()), 2);
+    assert.equal(Number(await singlePanel.getByLabel('Audio end').inputValue()), 4);
+    const singleTimeline = await singlePanel.getByLabel('Audio start').evaluate(input => ({ min: Number(input.min), max: Number(input.max) }));
+    assert.deepEqual(singleTimeline, { min: 0, max: 6 }, 'a lone known sentence keeps surrounding context without filling the track');
+  } finally { await browser.close(); }
+});
+
 test('overlay: import, lookup, export edits, cue transitions, toggle and cleanup', async () => {
   const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
     ? await firefox.launch({ headless: true })
@@ -114,15 +190,17 @@ test('overlay: import, lookup, export edits, cue transitions, toggle and cleanup
     await page.setContent('<video style="width:800px;height:450px"></video>');
     await page.evaluate(() => {
       window.requests = [];
+      window.exportResponses = [{ reject: 'Connection lost' }, { ok: false, error: 'Export denied' }, { ok: true, result: { exported: true } }];
       window.pauseCalls = 0;
       document.querySelector('video').pause = () => { window.pauseCalls++; };
       window.browser = { runtime: {
         onMessage: { addListener(fn) { window.extensionMessage = fn; } },
         async sendMessage(request) {
           window.requests.push(request);
-          return request.action === 'lookup'
-            ? { ok: true, result: { word: request.word, definition: 'A test definition', translation: 'перевод', sentenceTranslation: 'Предложение', ipa: '/test/', level: 'B1' } }
-            : { ok: true, result: { exported: true } };
+          if (request.action === 'lookup') return { ok: true, result: { word: request.word, definition: 'A test definition', translation: 'перевод', sentenceTranslation: 'Предложение', ipa: '/test/', level: 'B1' } };
+          const response = window.exportResponses.shift();
+          if (response.reject) throw new Error(response.reject);
+          return response;
         }
       } };
     });
@@ -153,15 +231,24 @@ test('overlay: import, lookup, export edits, cue transitions, toggle and cleanup
     assert.equal(await page.locator('[name=definition]').inputValue(), 'A test definition');
     assert.equal(await page.locator('[name=translation]').inputValue(), 'перевод');
     assert.equal(await page.locator('[name=sentenceTranslation]').inputValue(), 'Предложение');
+    await page.locator('summary').click();
     await page.locator('[name=definition]').fill('edited definition');
     await page.locator('[name=tags]').fill('video, mine');
+    const exportDialog = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+    await exportDialog.locator('input[type=checkbox]').uncheck();
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     await page.waitForFunction(() => window.requests.some(r => r.action === 'export'));
+    await exportDialog.getByRole('status').filter({ hasText: 'Connection lost' }).waitFor();
+    assert.equal(await exportDialog.isVisible(), true, 'rejected exports leave the dialog open');
     const exported = await page.evaluate(() => window.requests.find(r => r.action === 'export'));
     assert.equal(exported.definition, 'edited definition');
     assert.equal(exported.sentence, 'Hello world');
     assert.deepEqual(exported.tags, ['video', 'mine']);
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await exportDialog.getByRole('status').filter({ hasText: 'Export denied' }).waitFor();
+    assert.equal(await exportDialog.isVisible(), true, 'error responses leave the dialog open');
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await exportDialog.waitFor({ state: 'detached' });
     await page.evaluate(() => { const banner = document.createElement('div'); banner.id = 'banner'; banner.style.height = '80px'; document.body.prepend(banner); });
     await page.waitForFunction(() => document.querySelector('video').__subplayerState.root.getBoundingClientRect().top === document.querySelector('video').getBoundingClientRect().top);
     await page.evaluate(() => document.querySelector('#banner').remove());

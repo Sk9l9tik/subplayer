@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import json, os, struct, subprocess, sys
+import base64, binascii, json, os, struct, subprocess, sys
 from html.parser import HTMLParser
 
 
@@ -32,10 +32,11 @@ if os.path.exists(CONFIG):
 DATA = os.environ.get('ENGHELPER_DATA_DIR') or DEFAULT_DATA
 ACTIONS = {'lookup', 'export', 'status'}
 STRING_FIELDS = {'action', 'word', 'sentence', 'definition', 'translation',
-                 'sentenceTranslation', 'picture', 'source', 'url'}
+                 'sentenceTranslation', 'picture', 'source', 'url', 'videoAudio'}
 MAX_FIELDS = {'word': 256, 'sentence': 8192, 'definition': 32768,
               'translation': 32768, 'sentenceTranslation': 32768,
-              'picture': 700 * 1024, 'source': 2048, 'url': 8192}
+              'picture': 700 * 1024, 'source': 2048, 'url': 8192,
+              'videoAudio': 650 * 1024}
 
 def exact(n):
     b = sys.stdin.buffer.read(n)
@@ -51,12 +52,23 @@ def validate(request):
             raise ValueError('invalid field: ' + key)
         if key in MAX_FIELDS and len(request[key].encode('utf-8')) > MAX_FIELDS[key]:
             raise ValueError('field too large: ' + key)
+    if request.get('videoAudio'):
+        if request['action'] != 'export':
+            raise ValueError('videoAudio is only supported for export')
+        try:
+            audio = base64.b64decode(request['videoAudio'], validate=True)
+        except (ValueError, binascii.Error):
+            raise ValueError('invalid videoAudio base64') from None
+        if not audio.startswith(b'\x1a\x45\xdf\xa3'):
+            raise ValueError('videoAudio must be WebM')
     if 'tags' in request and (not isinstance(request['tags'], list) or
                               any(not isinstance(tag, str) or len(tag.encode('utf-8')) > 128
                                   for tag in request['tags']) or len(request['tags']) > 32):
         raise ValueError('invalid tags')
     if request['action'] in ('lookup', 'export') and not request.get('word'):
         raise ValueError('word is required')
+    if request['action'] == 'export' and not request.get('videoAudio'):
+        raise ValueError('videoAudio is required for export')
 
 def main():
     while True:
@@ -77,6 +89,13 @@ def main():
             request = {key: value for key, value in request.items() if key in STRING_FIELDS or key == 'tags'}
             request['tagsText'] = '\n'.join('_'.join(tag.split()) for tag in request.pop('tags', []))
             compact = json.dumps(request, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+            if request['action'] == 'export':
+                status = subprocess.run([WORKER, DATA], input=b'{"action":"status"}',
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                        timeout=10, check=False)
+                capabilities = json.loads(status.stdout).get('result', {})
+                if capabilities.get('exportAudioFields') != ['ExpressionAudio', 'SentenceAudio']:
+                    raise ValueError('Native worker is outdated: run sh native/install.sh to update Anki audio export')
             result = subprocess.run([WORKER, DATA], input=compact, stdout=subprocess.PIPE,
                                     stderr=subprocess.DEVNULL, timeout=120, check=False)
             if len(result.stdout) > MAX_RESPONSE:

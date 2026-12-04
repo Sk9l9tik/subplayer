@@ -9,11 +9,13 @@
   <script src="popup.js" defer></script>
 </head>
 <body>
-  <header class="topbar"><div class="brand"><span class="brand-mark">s</span><div><strong>subplayer</strong><small>CAPTION STUDIO</small></div></div><span class="live"><i></i> APPEARANCE</span></header>
+  <header class="topbar"><div class="brand"><span class="brand-mark">s</span><div><strong>subplayer</strong><small>CAPTION STUDIO</small></div></div><label class="language-label" for="settings-language">Language <select id="settings-language" aria-label="Settings language"><option value="en">English</option><option value="ru">Русский</option></select></label><span class="live"><i></i> APPEARANCE</span></header>
   <main>
     <section class="preview-card"><div class="eyebrow">LIVE PREVIEW <span>•</span> SAMPLE CAPTION</div><div class="preview-stage"><div class="preview" aria-label="Live subtitle preview"><span class="preview-caption">The quick brown fox jumps over the lazy dog.</span></div></div><div class="preview-note">Changes update as you edit</div></section>
-    <nav class="quick-actions" aria-label="Player actions"><button id="toggle-subtitles" type="button"><span class="action-icon">◉</span>Toggle subtitles</button><button id="player-controls" type="button"><span class="action-icon">⚙</span>Player controls</button></nav>
+    <nav class="quick-actions" aria-label="Player actions"><button id="toggle-subtitles" type="button" aria-pressed="true"><span class="action-icon">◉</span>Toggle subtitles</button><button id="player-controls" type="button"><span class="action-icon">⚙</span>Player controls</button></nav>
     <section class="appearance"><div class="section-heading"><div><span class="eyebrow">MAKE IT YOURS</span><h1>Appearance</h1></div><button id="reset" class="reset" type="button">Reset</button></div>
+      <label class="site-scope"><input id="site-appearance" type="checkbox"> Save appearance for this website</label>
+      <p id="appearance-site" class="preview-note"></p>
       <p class="preview-note">Second subtitles appear only when the site exposes that language. No automatic translation.</p>
       <div id="controls" aria-live="polite"></div>
     </section>

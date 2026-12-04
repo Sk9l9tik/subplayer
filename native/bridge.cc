@@ -1,13 +1,17 @@
+#include "Audio.h"
 #include "Dictionary.h"
 #include "WordInfo.h"
 #include "LLM.h"
 #include "Anki.h"
 #include "OpenRouter.h"
 #include "Yandex.h"
+#include <cctype>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -16,6 +20,41 @@ static std::string field(const std::string& j, const std::string& k) {
   return json_string_field(j, k);
 }
 static std::string quote(const std::string& s) { return "\"" + escape_json(s) + "\""; }
+static std::string string_array(const std::vector<std::string>& values) {
+  std::string result = "[";
+  for (const auto& value : values) {
+    if (result.size() > 1) result += ",";
+    result += quote(value);
+  }
+  return result + "]";
+}
+static std::string component_array(const std::vector<Component>& components) {
+  std::string result = "[";
+  for (const auto& component : components) {
+    if (result.size() > 1) result += ",";
+    result += "{\"part\":" + quote(component.part) +
+              ",\"meaning\":" + quote(component.meaning) + "}";
+  }
+  return result + "]";
+}
+static std::string sense_array(const std::vector<Sense>& senses) {
+  std::vector<const Sense*> selected;
+  for (const auto& sense : senses)
+    if (!sense.translations.empty() && selected.size() < 3)
+      selected.push_back(&sense);
+  for (const auto& sense : senses)
+    if (sense.translations.empty() && selected.size() < 3)
+      selected.push_back(&sense);
+
+  std::string result = "[";
+  for (const auto* sense : selected) {
+    if (result.size() > 1) result += ",";
+    result += "{\"pos\":" + quote(sense->pos) +
+              ",\"definition\":" + quote(sense->definition) +
+              ",\"translations\":" + string_array(sense->translations) + "}";
+  }
+  return result + "]";
+}
 static std::string html(const std::string& s) { return anki_detail::escape_html(s); }
 static bool token_char(unsigned char c) {
   return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
@@ -69,7 +108,8 @@ int main(int argc, char** argv) {
                                            std::filesystem::exists(data + "/eng-rus/eng-rus.idx.gz"));
       std::cout << "{\"ok\":true,\"result\":{\"lookup\":true,\"export\":true,\"dataPath\":" << quote(data)
                 << ",\"dataPathExists\":" << (data_exists ? "true" : "false")
-                << ",\"dictionariesAvailable\":" << (dictionaries_available ? "true" : "false") << "}}";
+                << ",\"dictionariesAvailable\":" << (dictionaries_available ? "true" : "false")
+                << ",\"exportAudioFields\":[\"ExpressionAudio\",\"SentenceAudio\"]}}";
       return 0;
     }
     if (action != "lookup" && action != "export")
@@ -159,7 +199,17 @@ int main(int argc, char** argv) {
                 << ",\"warning\":" << quote(warning)
                 << ",\"ipa\":" << quote(entry ? entry->ipa : "")
                 << ",\"level\":" << quote(info.level)
-                << ",\"pos\":" << quote(info.pos) << "}}";
+                << ",\"pos\":" << quote(info.pos)
+                << ",\"example\":" << quote(info.example)
+                << ",\"inflection\":" << quote(info.inflection)
+                << ",\"synonyms\":" << string_array(info.synonyms)
+                << ",\"forms\":" << string_array(info.forms)
+                << ",\"labels\":" << string_array(info.labels)
+                << ",\"glosses\":" << string_array(info.glosses)
+                << ",\"components\":" << component_array(info.components)
+                << ",\"senses\":"
+                << sense_array(entry ? entry->senses : std::vector<Sense>{})
+                << "}}";
       return 0;
     }
 
@@ -168,10 +218,20 @@ int main(int argc, char** argv) {
     const std::string sentence_translation = field(request, "sentenceTranslation");
     AnkiNote note = make_anki_note(word, entry, info, sentence, translation, sentence_translation);
     note.word = word;
+    std::string audio_word = entry ? entry->headword : word;
+    for (char& c : audio_word) c = ascii_lower(c);
+    Pronunciations pronunciations(data + "/audio");
+    note.audio_path = pronunciations.fetch(audio_word);
+    if (note.audio_path.empty() || !std::filesystem::is_regular_file(note.audio_path) ||
+        std::filesystem::file_size(note.audio_path) == 0)
+      throw std::runtime_error("Dictionary pronunciation unavailable for " + audio_word +
+                               "; check EngHelper audio data and network access");
     note.definitions = "<div>" + html(definition) + "</div>";
     note.picture_base64 = field(request, "picture");
     if (note.picture_base64.size() > 2 * 1024 * 1024)
       throw std::runtime_error("picture too large");
+
+    note.video_audio_base64 = field(request, "videoAudio");
 
     const std::string source = field(request, "source");
     const std::string url = field(request, "url");

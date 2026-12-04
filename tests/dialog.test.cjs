@@ -2,7 +2,74 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { chromium, firefox } = require('playwright');
 
-test('dictionary lookup races, manual export, keyboard focus and screenshot failure', async () => {
+test('secondary subtitle row uses its independent live appearance settings', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 650 } });
+    await page.setContent('<video style="width:640px;height:360px"></video>');
+    await page.evaluate(() => {
+      const video = document.querySelector('video');
+      video.pause = () => {}; video.play = () => Promise.resolve();
+      const track = (language, text, mode) => {
+        const cue = { text };
+        return Object.assign(new EventTarget(), { kind: 'subtitles', language, mode, cues: [cue], activeCues: [cue] });
+      };
+      const tracks = Object.assign(new EventTarget(), { 0: track('en', 'Primary caption', 'showing'), 1: track('es', 'Secondary caption', 'disabled'), length: 2 });
+      Object.defineProperty(video, 'textTracks', { value: tracks });
+      let saved = { subtitleAppearance: {
+        color: '#ff0000', size: 30, secondaryLanguage: 'es', secondaryAppearance: { color: '#00ff00', size: 16 }
+      }, subtitleAppearanceSites: {} };
+      window.appearanceChanged = null;
+      window.browser = {
+        storage: {
+          local: { get: async () => saved },
+          onChanged: { addListener(callback) { window.appearanceChanged = (changes) => { saved = { ...saved, ...Object.fromEntries(Object.entries(changes).map(([key, change]) => [key, change.newValue])) }; callback(changes, 'local'); }; } }
+        },
+        runtime: { onMessage: { addListener() {} }, sendMessage: async () => ({ ok: true }) }
+      };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.waitForFunction(() => window.appearanceChanged);
+    const rowStyles = () => page.evaluate(() => {
+      const parent = document.querySelector('video')?.parentElement;
+      const shadow = parent && Array.from(parent.children).map(child => child.shadowRoot).find(Boolean);
+      return Array.from(shadow?.querySelectorAll('.caption-row') || []).map(row => ({
+        color: getComputedStyle(row).color, size: getComputedStyle(row).fontSize
+      }));
+    });
+    await page.waitForFunction(() => {
+      const parent = document.querySelector('video')?.parentElement;
+      const shadow = parent && Array.from(parent.children).map(child => child.shadowRoot).find(Boolean);
+      return shadow?.querySelectorAll('.caption-row').length === 2;
+    });
+    assert.deepEqual(await rowStyles(), [
+      { color: 'rgb(255, 0, 0)', size: '30px' }, { color: 'rgb(0, 255, 0)', size: '16px' }
+    ]);
+    await page.evaluate(() => window.appearanceChanged({ subtitleAppearance: { newValue: {
+      color: '#ff0000', size: 30, secondaryLanguage: 'off', secondaryAppearance: { color: '#00ff00', size: 16 }
+    } } }));
+    await page.waitForFunction(() => {
+      const parent = document.querySelector('video')?.parentElement;
+      const shadow = parent && Array.from(parent.children).map(child => child.shadowRoot).find(Boolean);
+      return shadow?.querySelectorAll('.caption-row').length === 1;
+    });
+    await page.evaluate(() => window.appearanceChanged({ subtitleAppearance: { newValue: {
+      color: '#ff0000', size: 30, secondaryLanguage: 'es', secondaryAppearance: { color: '#0000ff', size: 18 }
+    } } }));
+    await page.waitForFunction(() => {
+      const parent = document.querySelector('video')?.parentElement;
+      const shadow = parent && Array.from(parent.children).map(child => child.shadowRoot).find(Boolean);
+      return shadow?.querySelectorAll('.caption-row').length === 2;
+    });
+    assert.deepEqual(await rowStyles(), [
+      { color: 'rgb(255, 0, 0)', size: '30px' }, { color: 'rgb(0, 0, 255)', size: '18px' }
+    ]);
+  } finally { await browser.close(); }
+});
+
+test('dictionary outside dismissal, lookup races, manual export, keyboard focus and screenshot failure', async () => {
   const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
     ? await firefox.launch({ headless: true })
     : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
@@ -30,9 +97,12 @@ test('dictionary lookup races, manual export, keyboard focus and screenshot fail
     await page.keyboard.press('Shift+Tab');
     assert.equal(await dictionary.getByRole('button', { name: 'Close', exact: true }).evaluate(node => node.getRootNode().activeElement === node), true);
     await page.keyboard.press('Tab');
-    assert.equal(await dictionary.getByRole('button', { name: 'Speak', exact: true }).evaluate(node => node.getRootNode().activeElement === node), true);
-    await page.keyboard.press('Escape');
+    assert.equal(await dictionary.getByRole('button', { name: 'Speak', exact: true }).count(), 0);
+    await dictionary.getByRole('heading', { name: 'Dictionary', exact: true }).click();
+    assert.equal(await dictionary.count(), 1, 'inside clicks must not dismiss the dictionary');
+    await page.mouse.click(760, 600);
     assert.equal(await page.getByRole('dialog').count(), 0);
+    assert.equal(await page.evaluate(() => window.playCalls), 0, 'outside dismissal must not resume playback');
     await page.getByRole('button', { name: 'second', exact: true }).click();
     await page.evaluate(() => window.resolvers[0]({ ok: true, result: { definition: 'Stale definition', translation: 'old' } }));
     assert.equal(await page.getByText('Stale definition', { exact: true }).count(), 0);
@@ -40,8 +110,17 @@ test('dictionary lookup races, manual export, keyboard focus and screenshot fail
     const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
     await panel.waitFor();
     assert.equal(await panel.locator('[name=word]').inputValue(), 'second');
+    assert.equal(await panel.locator('input[type=checkbox]').isChecked(), true, 'screenshots are attached by default');
     assert.equal(await panel.locator('[name=source]').inputValue(), 'Fixture video title');
+    await panel.locator('summary').click();
     await panel.locator('[name=definition]').fill('My manual definition');
+    await page.mouse.click(760, 600);
+    assert.equal(await panel.count(), 1, 'outside clicks must not discard export edits');
+    await page.getByRole('button', { name: 'First', exact: true }).evaluate(node => node.click());
+    assert.equal(await panel.count(), 1, 'caption word clicks must not replace the export form');
+    assert.equal(await panel.locator('[name=definition]').inputValue(), 'My manual definition');
+    assert.equal(await panel.locator('[name=word]').inputValue(), 'second');
+    assert.equal(await page.evaluate(() => window.requests.filter(request => request.action === 'lookup').length), 2);
     await page.evaluate(() => window.resolvers[1]({ ok: true, result: { definition: 'Late definition', translation: 'late' } }));
     assert.equal(await panel.locator('[name=definition]').inputValue(), 'My manual definition');
     assert.equal(await panel.locator('[name=translation]').inputValue(), 'late', 'late lookup fills untouched fields without overwriting edits');
@@ -63,5 +142,617 @@ test('dictionary lookup races, manual export, keyboard focus and screenshot fail
     assert.equal(await page.getByRole('dialog').count(), 0);
     assert.equal(await page.evaluate(() => window.pauseCalls), 2);
     assert.equal(await page.evaluate(() => window.playCalls), 0, 'closing dictionary/export must not restart playback');
+  } finally { await browser.close(); }
+});
+
+
+test('default screenshot export produces a cropped JPEG with sentence text and selected-word underline', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 650 } });
+    await page.setContent('<video style="width:640px;height:360px"></video>');
+    await page.evaluate(() => {
+      const video = document.querySelector('video');
+      Object.defineProperties(video, { videoWidth: { value: 640 }, videoHeight: { value: 360 } });
+      video.pause = () => {};
+      const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+      CanvasRenderingContext2D.prototype.drawImage = function (source, ...args) {
+        if (!(source instanceof HTMLVideoElement)) return drawImage.call(this, source, ...args);
+        this.fillStyle = '#194fc8'; this.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      };
+      window.requests = [];
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async request => {
+        window.requests.push(request); return { ok: true, result: {} };
+      } } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.locator('input[type=file]').setInputFiles({ name: 'picture.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\nSelected sentence.\n') });
+    await page.getByRole('button', { name: 'Selected', exact: true }).click();
+    await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+    assert.equal(await panel.locator('input[type=checkbox]').isChecked(), true);
+    await panel.locator('[name=word]').fill('Selected sentence');
+    await panel.getByRole('button', { name: 'Export', exact: true }).click();
+    await page.waitForFunction(() => window.requests.some(request => request.action === 'export'));
+    const picture = await page.evaluate(async () => {
+      const request = window.requests.find(request => request.action === 'export');
+      const image = new Image(); image.src = 'data:image/jpeg;base64,' + request.picture; await image.decode();
+      const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+      const context = canvas.getContext('2d'); context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      let white = 0, yellow = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] > 180 && pixels[i + 1] > 180 && pixels[i + 2] > 180) white++;
+        if (pixels[i] > 170 && pixels[i + 1] > 140 && pixels[i + 2] < 140) yellow++;
+      }
+      return { width: image.width, height: image.height, white, yellow };
+    });
+    assert.deepEqual([picture.width, picture.height], [640, 230]);
+    assert.ok(picture.white > 100, 'sentence text must be included in the encoded image');
+    assert.ok(picture.yellow > 20, 'selected-word underline must be included in the encoded image');
+  } finally { await browser.close(); }
+});
+
+
+test('dictionary card renders available metadata and omits absent optional details', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 650 } });
+    await page.setContent('<video style="width:640px;height:360px"></video>');
+    await page.evaluate(() => {
+      let lookupCalls = 0;
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async request => {
+        if (request.action !== 'lookup') return { ok: true };
+        if (lookupCalls++) return { ok: true, result: { definition: 'Acknowledge.', translation: 'признавать' } };
+        return { ok: true, result: {
+          word: 'acknowledge', definition: 'accept that something is true', translation: 'признавать',
+          sentenceTranslation: 'Сандвейв подтверждает это.', ipa: '/əkˈnɒl.ɪdʒ/', level: 'B1', pos: 'verb',
+          inflection: '3rd person singular', example: 'The government acknowledged the need for more money.',
+          synonyms: ['recognize', 'admit'], forms: ['acknowledge', 'acknowledged'], labels: ['transitive'],
+          components: [{ part: 'knowledge', meaning: 'what is known' }],
+          glosses: ['признавать', 'подтверждать']
+        } };
+      } } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.locator('input[type=file]').setInputFiles({ name: 'card.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\nSoundwave acknowledges. Pursue her.\n') });
+    await page.getByRole('button', { name: 'Soundwave', exact: true }).click();
+    const card = page.getByRole('dialog', { name: 'Dictionary', exact: true });
+    await card.waitFor();
+    assert.match(await card.locator('.badges').textContent(), /B1.*\/əkˈnɒl\.ɪdʒ\/.*Verb.*3rd person singular.*Transitive/);
+    assert.equal(await card.locator('.definition').textContent(), 'accept that something is true');
+    assert.equal(await card.locator('.example').textContent(), 'The government acknowledged the need for more money.');
+    assert.match(await card.locator('.synonyms').textContent(), /recognize, admit/);
+    assert.equal(await card.locator('.forms').count(), 0, 'EngHelper shows inflection in a chip, not a separate forms row');
+    assert.equal(await card.locator('.component-part').textContent(), 'knowledge');
+    assert.equal(await card.locator('.component-meaning').textContent(), 'what is known');
+    assert.equal(await card.locator('.translation').textContent(), 'признавать\nподтверждать');
+    assert.equal(await card.locator('.sentence-translation').textContent(), 'Сандвейв подтверждает это.');
+    assert.deepEqual(await card.getByRole('button').allTextContents(), ['+ Anki', '×']);
+    assert.deepEqual(await card.evaluate(node => {
+      const style = getComputedStyle(node);
+      return { width: node.getBoundingClientRect().width, padding: style.padding, gap: style.gap,
+        background: style.backgroundColor, definition: getComputedStyle(node.querySelector('.definition')).fontSize,
+        word: getComputedStyle(node.querySelector('.term')).fontSize, level: getComputedStyle(node.querySelector('.level')).backgroundColor,
+        example: getComputedStyle(node.querySelector('.example')).fontStyle,
+        translation: getComputedStyle(node.querySelector('.sentence-translation')).fontStyle };
+    }), { width: 460, padding: '10px 14px 12px', gap: '6px', background: 'rgba(28, 28, 32, 0.96)',
+      definition: '16px', word: '22px', level: 'rgb(59, 120, 196)', example: 'normal', translation: 'normal' });
+    await card.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('button', { name: 'Soundwave', exact: true }).click();
+    const minimalCard = page.getByRole('dialog', { name: 'Dictionary', exact: true });
+    assert.equal(await minimalCard.locator('.example').textContent(), '');
+    assert.equal(await minimalCard.locator('.synonyms').textContent(), '');
+    for (const selector of ['.example', '.synonyms', '.components', '.badges', '.sentence-translation']) {
+      assert.equal(await minimalCard.locator(selector).isVisible(), false, selector + ' must not leave an empty row');
+    }
+  } finally { await browser.close(); }
+});
+
+test('dictionary senses, level colors and translated context follow the EngHelper card safely', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 360, height: 650 } });
+    await page.setContent('<video style="width:320px;height:180px"></video>');
+    await page.evaluate(() => {
+      window.lookupLevel = 'A1';
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async () => ({ ok: true, result: {
+        definition: 'Know something.', pos: 'verb', level: window.lookupLevel,
+        sentenceTranslation: 'Я <b>знаю</b> это.', alignedSentence: '<b>знаю</b>',
+        components: [{ part: '<script>bad()</script>', meaning: '<img src=x onerror=bad()>' }],
+        senses: [
+          { pos: 'noun', definition: 'An untranslated definition.', translations: [] },
+          { pos: 'verb', definition: 'Not repeated above Russian words.', translations: ['знать', 'понимать'] },
+          { pos: 'noun', definition: 'Not repeated either.', translations: ['знание'] },
+          { pos: 'adjective', definition: 'Excluded fourth sense.', translations: [] }
+        ]
+      } }) } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.locator('input[type=file]').setInputFiles({ name: 'senses.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\nKnow this.\n') });
+    for (const [level, color] of [['A1', 'rgb(63, 157, 90)'], ['C2', 'rgb(147, 51, 234)']]) {
+      await page.evaluate(level => { window.lookupLevel = level; }, level);
+      await page.getByRole('button', { name: 'Know', exact: true }).click();
+      const card = page.getByRole('dialog', { name: 'Dictionary', exact: true });
+      await card.locator('.sense').first().waitFor();
+      assert.deepEqual(await card.locator('.sense').allTextContents(), ['знать, понимать', 'знание noun', 'An untranslated definition.']);
+      assert.equal(await card.locator('.sentence-translation mark').textContent(), '<b>знаю</b>');
+      assert.equal(await card.locator('.component-part').textContent(), '<script>bad()</script>');
+      assert.equal(await card.locator('script,img,b').count(), 0, 'lookup text must never become live HTML');
+      assert.equal(await card.locator('.level').evaluate(node => getComputedStyle(node).backgroundColor), color);
+      const bounds = await card.boundingBox();
+      assert.ok(bounds.x >= 11 && bounds.x + bounds.width <= 349, 'card must fit a narrow viewport');
+      await card.getByRole('button', { name: 'Close', exact: true }).click();
+    }
+  } finally { await browser.close(); }
+});
+
+test('closing word lookup resumes prior playback without resuming during dialog transitions', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
+    await page.setContent('<video style="display:block;width:640px;height:360px"></video><button id="outside" style="position:absolute;top:600px;left:760px">Outside</button>');
+    await page.evaluate(() => {
+      window.playing = true; window.playCalls = 0;
+      const video = document.querySelector('video');
+      Object.defineProperty(video, 'paused', { get: () => !window.playing });
+      video.pause = () => { window.playing = false; };
+      video.play = () => { window.playCalls++; window.playing = true; return Promise.resolve(); };
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async () => ({ ok: true, result: { translation: 'Перевод' } }) } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.locator('input[type=file]').setInputFiles({ name: 'resume.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\nAlpha Beta\n') });
+    await page.getByRole('button', { name: 'Alpha', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.playing), false);
+    await page.locator('#outside').click();
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    assert.equal(await page.evaluate(() => window.playCalls), 1);
+    await page.getByRole('button', { name: 'Alpha', exact: true }).click();
+    await page.getByRole('button', { name: 'Beta', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.playCalls), 1, 'switching lookup words must not briefly resume playback');
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.playCalls), 2);
+    await page.getByRole('button', { name: 'Alpha', exact: true }).click();
+    await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.playCalls), 2, 'opening export must keep the video paused');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.playCalls), 3);
+    await page.getByRole('button', { name: 'Alpha', exact: true }).click();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => window.playCalls), 4);
+    await page.evaluate(() => { window.playing = false; });
+    await page.getByRole('button', { name: 'Beta', exact: true }).click();
+    await page.locator('#outside').click();
+    assert.equal(await page.evaluate(() => window.playCalls), 4, 'lookup on a previously paused video must not start playback');
+  } finally { await browser.close(); }
+});
+
+
+test('phrasal verbs use ordered adjacent words, inflections and phrase highlighting', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+    await page.setContent('<video style="width:900px;height:500px"></video>');
+    await page.evaluate(() => {
+      window.requests = [];
+      document.querySelector('video').pause = () => {};
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async request => {
+        window.requests.push(request); return { ok: true, result: { translation: 'Перевод' } };
+      } } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    const load = async text => {
+      await page.locator('input[type=file]').setInputFiles({ name: 'phrase.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\n' + text + '\n') });
+    };
+    const lastWord = () => page.evaluate(() => window.requests.filter(request => request.action === 'lookup').at(-1).word);
+    await load('Autobots, roll out!');
+    await page.getByRole('button', { name: 'roll', exact: true }).click();
+    assert.equal(await lastWord(), 'roll out');
+    assert.equal(await page.locator('.term').textContent(), 'roll out');
+    assert.equal(await page.locator('.caption .selected').count(), 2);
+    assert.equal(await page.locator('.context mark').textContent(), 'roll out');
+    await page.getByRole('button', { name: 'out!', exact: true }).click();
+    assert.equal(await lastWord(), 'roll out');
+    await page.getByRole('button', { name: 'Autobots,', exact: true }).click();
+    assert.equal(await page.locator('.caption .selected').count(), 1);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.caption .selected').count(), 0);
+    await load('They rolled out!');
+    await page.getByRole('button', { name: 'rolled', exact: true }).click();
+    assert.equal(await lastWord(), 'roll out');
+    assert.equal(await page.locator('.context mark').textContent(), 'rolled out');
+    await page.keyboard.press('Escape');
+    for (const text of ['out roll', 'roll, out', 'roll\nout']) {
+      await load(text);
+      await page.getByRole('button', { name: text.includes(',') ? 'roll,' : 'roll', exact: true }).click();
+      assert.equal(await lastWord(), 'roll', text + ' must not become a phrasal verb');
+      await page.keyboard.press('Escape');
+    }
+    await load('They gave up, but we gave up too.');
+    await page.getByRole('button', { name: 'gave', exact: true }).nth(1).click();
+    assert.equal(await lastWord(), 'give up');
+    assert.equal(await page.locator('.context mark').evaluate(node => node.previousSibling.textContent), 'They gave up, but we ');
+    await page.keyboard.press('Escape');
+    await load('Alpha Beta Gamma');
+    await page.getByRole('button', { name: 'Alpha', exact: true }).click();
+    await page.getByRole('button', { name: 'Gamma', exact: true }).click({ modifiers: ['Shift'] });
+    assert.equal(await lastWord(), 'Alpha Beta Gamma');
+    assert.equal(await page.locator('.caption .selected').count(), 3);
+    assert.equal(await page.locator('.context mark').textContent(), 'Alpha Beta Gamma');
+  } finally { await browser.close(); }
+});
+
+test('audio range starts around the clicked word and keeps complete sentence text synchronized during free adjustment', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 650 } });
+    await page.setContent('<video style="width:640px;height:360px"></video>');
+    await page.evaluate(() => {
+      const video = document.querySelector('video'); let currentTime = 3;
+      Object.defineProperty(video, 'currentTime', { configurable: true, get: () => currentTime, set: value => { currentTime = value; } });
+      Object.defineProperty(video, 'duration', { configurable: true, get: () => 10 });
+      video.pause = () => {}; video.play = () => Promise.resolve();
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async () => ({ ok: true, result: {} }) } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.locator('input[type=file]').setInputFiles({ name: 'sentences.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:02,025\nBefore.\n\n2\n00:00:02,025 --> 00:00:04,015\nTarget begins\n\n3\n00:00:04,015 --> 00:00:06,075\nand ends.\n\n4\n00:00:06,075 --> 00:00:08,125\nAfter.\n') });
+    await page.getByRole('button', { name: 'Target', exact: true }).click();
+    await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+    const range = panel.locator('.audio-range');
+    assert.equal(await range.count(), 1);
+    assert.equal(await range.locator('input[type=range]').count(), 2);
+    const viewport = await panel.getByLabel('Audio start').evaluate(input => ({ min: Number(input.min), max: Number(input.max), start: Number(input.value), end: Number(input.parentElement.querySelector('.audio-range-end').value) }));
+    const wordTime = 2.025 + 'Target'.length / 2 / 'Target begins'.length * (4.015 - 2.025);
+    const end = wordTime + 2.5;
+    assert.ok(Math.abs(viewport.min - 0.025) < 1e-9);
+    assert.ok(Math.abs(viewport.max - (end + 2)) < 1e-9);
+    assert.ok(Math.abs((viewport.start + viewport.end) / 2 - (viewport.min + viewport.max) / 2) < 1e-9, 'initial clip is centered in the available viewport');
+    assert.equal(await panel.getByLabel('Audio start').inputValue(), '2.025');
+    assert.ok(Math.abs(Number(await panel.getByLabel('Audio end').inputValue()) - end) < 1e-9);
+    assert.equal(await panel.getByLabel('Audio start').getAttribute('step'), 'any');
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), 'Target begins and ends.');
+    assert.equal(await panel.locator('.audio-range-hints').textContent(), `Start: 2.025 s   End: ${end.toFixed(3)} s`);
+
+    await panel.getByLabel('Audio end').evaluate(input => { input.value = '6.5'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.equal(await panel.getByLabel('Audio end').inputValue(), '6.5');
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), 'Target begins and ends. After.');
+    await panel.getByText('Range changed — record again before exporting', { exact: true }).waitFor();
+
+    await panel.getByLabel('Audio end').evaluate(input => { input.value = '4.5'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.equal(await panel.getByLabel('Audio end').inputValue(), '4.5', 'right endpoint can move inside a sentence without adding adjacent sentence text');
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), 'Target begins and ends.');
+    await panel.getByLabel('Audio start').evaluate(input => { input.value = '.5'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.equal(Number(await panel.getByLabel('Audio start').inputValue()), 0.5);
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), 'Before. Target begins and ends.');
+  } finally { await browser.close(); }
+});
+
+test('native active subtitle track supplies complete expandable audio sentence boundaries', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 650 } });
+    await page.setContent('<video style="width:640px;height:360px"></video>');
+    await page.evaluate(() => {
+      const video = document.querySelector('video'); let currentTime = 3;
+      Object.defineProperty(video, 'currentTime', { configurable: true, get: () => currentTime, set: value => { currentTime = value; } });
+      Object.defineProperty(video, 'duration', { configurable: true, get: () => 10 });
+      video.pause = () => {}; video.play = () => Promise.resolve();
+      const track = video.addTextTrack('subtitles', 'English', 'en');
+      track.mode = 'showing';
+      const cues = [
+        new VTTCue(0, 2, 'Before.'),
+        new VTTCue(2, 3, 'The selected'),
+        new VTTCue(3, 4, 'sentence ends.'),
+        new VTTCue(4, 6, 'After.')
+      ];
+      cues.forEach(cue => track.addCue(cue));
+      Object.defineProperty(track, 'activeCues', { configurable: true, get: () => cues.filter(cue => currentTime >= cue.startTime && currentTime < cue.endTime) });
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async () => ({ ok: true, result: {} }) } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.getByRole('button', { name: 'sentence', exact: true }).click();
+    await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+    assert.equal(await panel.getByLabel('Audio start').inputValue(), '2');
+    assert.equal(await panel.getByLabel('Audio end').inputValue(), '4');
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), 'The selected sentence ends.');
+
+    await panel.getByLabel('Audio end').evaluate(input => { input.value = '5'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.equal(await panel.getByLabel('Audio end').inputValue(), '5');
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), 'The selected sentence ends. After.');
+    await panel.getByLabel('Audio end').evaluate(input => { input.value = '3.5'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.equal(await panel.getByLabel('Audio end').inputValue(), '3.5');
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), 'The selected sentence ends.');
+    await panel.getByLabel('Audio start').evaluate(input => { input.value = '1'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.equal(await panel.getByLabel('Audio start').inputValue(), '1');
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), 'Before. The selected sentence ends.');
+    await panel.getByLabel('Audio start').evaluate(input => { input.value = '3'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.equal(await panel.getByLabel('Audio start').inputValue(), '3');
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), 'The selected sentence ends.');
+    await panel.locator('.audio-marker').filter({ hasText: 'The selected sentence ends.' }).click();
+    assert.equal(await panel.getByLabel('Audio start').inputValue(), '2');
+    assert.equal(await panel.getByLabel('Audio end').inputValue(), '4');
+
+    const sentences = ['Before.', 'The selected sentence ends.', 'After.'];
+    const steps = [
+      ['end', 'ArrowRight', 1, 2], ['end', 'ArrowLeft', 1, 1],
+      ['start', 'ArrowLeft', 0, 1], ['start', 'ArrowRight', 1, 1],
+      ['end', 'ArrowUp', 1, 2], ['end', 'ArrowDown', 1, 1],
+      ['start', 'ArrowDown', 0, 1], ['start', 'ArrowUp', 1, 1],
+      ['end', 'PageUp', 1, 2], ['end', 'PageDown', 1, 1],
+      ['start', 'PageDown', 0, 1], ['start', 'PageUp', 1, 1],
+      ['end', 'End', 1, 2], ['start', 'Home', 0, 2],
+      ['start', 'End', 2, 2], ['start', 'ArrowRight', 2, 2],
+      ['end', 'Home', 2, 2], ['start', 'Home', 0, 2],
+      ['end', 'Home', 0, 0], ['end', 'ArrowLeft', 0, 0],
+      ['end', 'End', 0, 2]
+    ];
+    for (const [edge, key, first, last] of steps) {
+      await panel.getByLabel('Audio ' + edge).press(key);
+      const start = [0, 2, 4][first], end = [2, 4, 6][last];
+      assert.equal(await panel.getByLabel('Audio start').inputValue(), String(start), edge + ' ' + key);
+      assert.equal(await panel.getByLabel('Audio end').inputValue(), String(end), edge + ' ' + key);
+      assert.equal(await panel.locator('[name=sentence]').inputValue(), sentences.slice(first, last + 1).join(' '));
+      assert.equal(await panel.locator('.audio-range-hints').textContent(), 'Start: ' + start.toFixed(3) + ' s   End: ' + end.toFixed(3) + ' s');
+      assert.equal(await panel.getByText('Range changed — record again before exporting', { exact: true }).isVisible(), true);
+    }
+  } finally { await browser.close(); }
+});
+
+test('audio range falls back instead of selecting a past sentence after the last cue', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 650 } });
+    await page.setContent('<video style="width:640px;height:360px"></video>');
+    await page.evaluate(() => {
+      const video = document.querySelector('video'); let currentTime = 9;
+      Object.defineProperty(video, 'currentTime', { configurable: true, get: () => currentTime, set: value => { currentTime = value; } });
+      Object.defineProperty(video, 'duration', { configurable: true, get: () => 10 });
+      video.pause = () => {}; video.play = () => Promise.resolve();
+      const track = video.addTextTrack('subtitles', 'English', 'en');
+      track.mode = 'showing';
+      const cues = [new VTTCue(0, 2, 'Before.'), new VTTCue(2, 4, 'Selected.'), new VTTCue(4, 6, 'After.')];
+      cues.forEach(cue => track.addCue(cue));
+      Object.defineProperty(track, 'activeCues', { configurable: true, get: () => [cues[1]] });
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async () => ({ ok: true, result: {} }) } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.getByRole('button', { name: 'Selected.', exact: true }).click();
+    await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+    assert.equal(await panel.getByLabel('Audio start').inputValue(), '6.5');
+    assert.equal(await panel.getByLabel('Audio end').inputValue(), '10');
+  } finally { await browser.close(); }
+});
+
+test('recording pauses and stops when the selected subtitle end boundary is reached', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 650 } });
+    await page.setContent('<video style="width:640px;height:360px"></video>');
+    await page.evaluate(() => {
+      const video = document.querySelector('video'); let currentTime = 3;
+      Object.defineProperty(video, 'currentTime', { configurable: true, get: () => currentTime, set: value => { currentTime = value; setTimeout(() => video.dispatchEvent(new Event('seeked'))); } });
+      Object.defineProperty(video, 'duration', { configurable: true, get: () => 10 });
+      Object.defineProperty(video, 'readyState', { configurable: true, get: () => 1 });
+      let paused = true;
+      Object.defineProperty(video, 'paused', { configurable: true, get: () => paused });
+      video.pause = () => { paused = true; }; video.play = () => { paused = false; return Promise.resolve(); };
+      const track = video.addTextTrack('subtitles', 'English', 'en'); track.mode = 'showing';
+      track.addCue(new VTTCue(2, 6, 'Target sentence.'));
+      Object.defineProperty(track, 'activeCues', { configurable: true, get: () => [track.cues[0]] });
+      window.stoppedAt = null; window.replayAudio = null;
+      window.Audio = class extends EventTarget {
+        constructor() { super(); this.currentTime = 0; this.paused = false; window.replayAudio = this; }
+        play() { this.paused = false; return Promise.resolve(); }
+        pause() { this.paused = true; }
+      };
+      const audio = { readyState: 'live', muted: false, stop() {} };
+      video.captureStream = () => ({ getAudioTracks: () => [audio], getTracks: () => [audio] });
+      Object.defineProperty(window, 'MediaStream', { configurable: true, value: class { constructor(tracks) { this.tracks = tracks; } } });
+      Object.defineProperty(window, 'MediaRecorder', { configurable: true, value: class extends EventTarget {
+        static isTypeSupported() { return true; }
+        constructor() { super(); this.state = 'inactive'; }
+        start() { this.state = 'recording'; }
+        stop() {
+          window.stoppedAt = video.currentTime; this.state = 'inactive';
+          this.dispatchEvent(new MessageEvent('dataavailable', { data: new Blob([new Uint8Array([1])]) }));
+          this.dispatchEvent(new Event('stop'));
+        }
+      } });
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async () => ({ ok: true, result: {} }) } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.locator('input[type=file]').setInputFiles({ name: 'audio.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:02,000\nBefore.\n\n2\n00:00:02,000 --> 00:00:06,000\nTarget sentence.\n\n3\n00:00:06,000 --> 00:00:08,000\nAfter.\n') });
+    await page.getByRole('button', { name: 'Target', exact: true }).click();
+    await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+    await panel.getByRole('button', { name: 'Record', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('video').currentTime === 2);
+    await page.evaluate(() => {
+      const video = document.querySelector('video'); video.currentTime = 6;
+      video.dispatchEvent(new Event('timeupdate'));
+    });
+    await page.waitForFunction(() => window.stoppedAt !== null);
+    assert.equal(await page.evaluate(() => window.stoppedAt), 6, 'MediaRecorder must stop at the selected sentence endpoint');
+    await panel.getByText('Recorded — ready to export', { exact: true }).waitFor();
+    await panel.getByRole('button', { name: 'Replay segment', exact: true }).click();
+    await page.evaluate(() => { window.replayAudio.currentTime = 4; window.replayAudio.dispatchEvent(new Event('timeupdate')); });
+    assert.equal(await page.evaluate(() => window.replayAudio.paused), true, 'replay must stop at the selected clip duration');
+    assert.equal(await panel.getByRole('button', { name: 'Download audio', exact: true }).isEnabled(), true);
+    await panel.getByLabel('Audio start').press('ArrowLeft');
+    assert.equal(await panel.getByLabel('Audio start').inputValue(), '0');
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), 'Before. Target sentence.');
+    assert.equal(await panel.getByRole('button', { name: 'Download audio', exact: true }).isDisabled(), true);
+    await panel.getByRole('button', { name: 'Export', exact: true }).click();
+    await panel.getByText('Record the selected audio range before exporting', { exact: true }).waitFor();
+  } finally { await browser.close(); }
+});
+
+test('video audio capture retries a fallback stream and reports no-track failure', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 650 } });
+    await page.setContent('<video style="width:640px;height:360px"></video>');
+    await page.evaluate(() => {
+      const video = document.querySelector('video'); let currentTime = 3;
+      Object.defineProperty(video, 'currentTime', { configurable: true, get: () => currentTime, set: value => { currentTime = value; setTimeout(() => video.dispatchEvent(new Event('seeked'))); } });
+      Object.defineProperty(video, 'duration', { configurable: true, get: () => 10 });
+      Object.defineProperty(video, 'readyState', { configurable: true, get: () => 1 });
+      video.pause = () => {}; video.play = () => Promise.resolve();
+      window.captureCalls = [];
+      const stream = tracks => ({ getAudioTracks: () => tracks, getTracks: () => tracks });
+      video.captureStream = () => { window.captureCalls.push('standard'); return stream([]); };
+      video.mozCaptureStream = () => { window.captureCalls.push('moz'); return stream([{ readyState: 'live', muted: true, stop() {} }]); };
+      Object.defineProperty(window, 'MediaStream', { configurable: true, value: class { constructor(tracks) { this.tracks = tracks; } } });
+      Object.defineProperty(window, 'MediaRecorder', { configurable: true, value: class extends EventTarget {
+        static isTypeSupported() { return true; }
+        constructor() { super(); this.state = 'inactive'; }
+        start() { this.state = 'recording'; }
+        stop() { this.state = 'inactive'; this.dispatchEvent(new Event('stop')); }
+      } });
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async () => ({ ok: true, result: {} }) } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.locator('input[type=file]').setInputFiles({ name: 'audio.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:02,000 --> 00:00:06,000\nTarget sentence.\n') });
+    await page.getByRole('button', { name: 'Target', exact: true }).click();
+    await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+    await panel.getByRole('button', { name: 'Record', exact: true }).click();
+    await page.waitForFunction(() => window.captureCalls.includes('moz'));
+    assert.deepEqual(await page.evaluate(() => window.captureCalls), ['standard', 'moz']);
+    await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+    await page.evaluate(() => {
+      const video = document.querySelector('video');
+      video.captureStream = () => { window.captureCalls.push('standard-empty'); return { getAudioTracks: () => [], getTracks: () => [] }; };
+      video.mozCaptureStream = () => { window.captureCalls.push('moz-empty'); return { getAudioTracks: () => [], getTracks: () => [] }; };
+    });
+    await page.getByRole('button', { name: 'Target', exact: true }).click();
+    await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+    await panel.getByRole('button', { name: 'Record', exact: true }).click();
+    await panel.getByText('Video audio unavailable: Video audio capture unavailable (no accessible audio track)', { exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.captureCalls.slice(-2)), ['standard-empty', 'moz-empty']);
+  } finally { await browser.close(); }
+});
+
+test('audio range refreshes sentence translation and ignores stale responses and pending manual edits', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 650 } });
+    await page.setContent('<video style="width:640px;height:360px"></video>');
+    await page.evaluate(() => {
+      const video = document.querySelector('video');
+      Object.defineProperty(video, 'currentTime', { configurable: true, get: () => 3, set() {} });
+      Object.defineProperty(video, 'duration', { configurable: true, get: () => 6 });
+      video.pause = () => {}; video.play = () => Promise.resolve();
+      window.requests = []; window.pendingTranslations = {};
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage(request) {
+        window.requests.push(request);
+        if (request.action !== 'lookup') return Promise.resolve({ ok: true });
+        if (request.sentence === 'Target sentence.') return Promise.resolve({ ok: true, result: {
+          definition: 'Original definition', translation: 'Word translation', sentenceTranslation: 'Initial translation'
+        } });
+        return new Promise(resolve => { window.pendingTranslations[request.sentence] = resolve; });
+      } } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.locator('input[type=file]').setInputFiles({ name: 'translations.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:02,000\nBefore.\n\n2\n00:00:02,000 --> 00:00:04,000\nTarget sentence.\n\n3\n00:00:04,000 --> 00:00:06,000\nAfter.\n') });
+    await page.getByRole('button', { name: 'Target', exact: true }).click();
+    await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+    const translation = panel.locator('[name=sentenceTranslation]');
+    await page.waitForFunction(() => window.requests.some(request => request.action === 'lookup'));
+    await page.waitForFunction(input => input.value === 'Initial translation', await translation.elementHandle());
+    await panel.locator('summary').click();
+    await panel.locator('[name=definition]').fill('Manual definition');
+
+    await panel.getByLabel('Audio end').press('ArrowRight');
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), 'Target sentence. After.');
+    assert.equal(await translation.inputValue(), '', 'a new range must not retain the previous translation');
+    await page.waitForFunction(() => window.pendingTranslations['Target sentence. After.']);
+    await panel.getByLabel('Audio start').press('ArrowLeft');
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), 'Before. Target sentence. After.');
+    await page.waitForFunction(() => window.pendingTranslations['Before. Target sentence. After.']);
+    await page.evaluate(() => window.pendingTranslations['Before. Target sentence. After.']({ ok: true, result: {
+      sentenceTranslation: 'Latest translation', definition: 'Unwanted definition', translation: 'Unwanted word translation'
+    } }));
+    await page.waitForFunction(input => input.value === 'Latest translation', await translation.elementHandle());
+    await page.evaluate(() => window.pendingTranslations['Target sentence. After.']({ ok: true, result: { sentenceTranslation: 'Stale translation' } }));
+    assert.equal(await translation.inputValue(), 'Latest translation');
+    assert.equal(await panel.locator('[name=definition]').inputValue(), 'Manual definition');
+    assert.equal(await panel.locator('[name=translation]').inputValue(), 'Word translation');
+
+    await panel.getByLabel('Audio end').press('ArrowLeft');
+    await page.waitForFunction(() => window.pendingTranslations['Before. Target sentence.']);
+    await translation.fill('Manual translation');
+    await page.evaluate(() => window.pendingTranslations['Before. Target sentence.']({ ok: true, result: { sentenceTranslation: 'Late automatic translation' } }));
+    assert.equal(await translation.inputValue(), 'Manual translation', 'a pending refresh must not overwrite a manual edit');
+  } finally { await browser.close(); }
+});
+
+test('audio timeline places sentence starts under the range and zoom preserves the selected clip', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 650 } });
+    await page.setContent('<video style="width:640px;height:360px"></video>');
+    await page.evaluate(() => {
+      const video = document.querySelector('video');
+      Object.defineProperty(video, 'currentTime', { configurable: true, get: () => 3, set() {} });
+      Object.defineProperty(video, 'duration', { configurable: true, get: () => 12 });
+      video.pause = () => {}; video.play = () => Promise.resolve();
+      window.requests = [];
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async request => {
+        window.requests.push(request); return { ok: true, result: { sentenceTranslation: 'Target translation' } };
+      } } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.locator('input[type=file]').setInputFiles({ name: 'timeline.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:02,000\nBefore.\n\n2\n00:00:02,000 --> 00:00:04,000\nTarget sentence.\n\n3\n00:00:04,000 --> 00:00:06,000\nAfter.\n\n4\n00:00:10,000 --> 00:00:12,000\nLater.\n') });
+    await page.getByRole('button', { name: 'Target', exact: true }).click();
+    await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+    const marker = panel.locator('.audio-marker').filter({ hasText: 'After.' });
+    const before = await marker.boundingBox();
+    const range = await panel.locator('.audio-range').boundingBox();
+    assert.ok(before && range && before.y >= range.y + range.height, 'sentence markers must be below the range');
+    const selected = await panel.getByLabel('Audio start').inputValue();
+    const end = await panel.getByLabel('Audio end').inputValue();
+    const sentence = await panel.locator('[name=sentence]').inputValue();
+    const requests = await page.evaluate(() => window.requests.length);
+    await panel.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    const zoomed = await marker.boundingBox();
+    assert.ok(zoomed && Math.abs(zoomed.x - before.x) > 2, 'zoom must change time-based marker spacing');
+    await panel.getByRole('button', { name: 'Zoom out', exact: true }).click();
+    const restored = await marker.boundingBox();
+    assert.ok(restored && Math.abs(restored.x - before.x) < 1, 'zoom out must restore the previous timeline scale');
+    assert.equal(await panel.getByLabel('Audio start').inputValue(), selected);
+    assert.equal(await panel.getByLabel('Audio end').inputValue(), end);
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), sentence);
+    assert.equal(await page.evaluate(() => window.requests.length), requests, 'zoom must not trigger another translation lookup');
   } finally { await browser.close(); }
 });

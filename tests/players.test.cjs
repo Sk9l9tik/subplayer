@@ -36,7 +36,7 @@ test('YouTube CC-off acquisition, duplicate suppression, native gaps and restora
     await page.getByRole('button', { name: 'DOM', exact: true }).waitFor();
     assert.equal(await page.locator('.ytp-subtitles-button').getAttribute('aria-pressed'), 'true');
     assert.equal(await page.locator('.bar').isVisible(), false, 'no persistent playback toolbar');
-    assert.equal(await page.locator('.ytp-caption-window-container').evaluate(node => getComputedStyle(node).opacity), '0');
+    assert.deepEqual(await page.locator('.ytp-caption-window-container').evaluate(node => [getComputedStyle(node).clipPath, getComputedStyle(node).pointerEvents, node.style.opacity]), ['inset(100%)', 'none', '']);
     await page.evaluate(() => {
       window.track = new EventTarget();
       Object.assign(track, { kind: 'subtitles', language: 'en', mode: 'disabled', cues: [], activeCues: [] });
@@ -60,7 +60,7 @@ test('YouTube CC-off acquisition, duplicate suppression, native gaps and restora
     await page.evaluate(() => window.extensionMessage({ action: 'toggle' }));
     assert.equal(await page.evaluate(() => track.mode), 'disabled');
     assert.equal(await page.locator('.ytp-subtitles-button').getAttribute('aria-pressed'), 'false');
-    assert.equal(await page.locator('.ytp-caption-window-container').evaluate(node => node.style.opacity), '');
+    assert.deepEqual(await page.locator('.ytp-caption-window-container').evaluate(node => [node.style.getPropertyValue('clip-path'), node.style.getPropertyPriority('clip-path'), node.style.getPropertyValue('pointer-events'), node.style.getPropertyPriority('pointer-events'), node.style.opacity]), ['', '', '', '', '']);
     await page.evaluate(() => window.extensionMessage({ action: 'toggle' }));
     await page.waitForFunction(() => track.mode === 'hidden');
     await page.evaluate(() => {
@@ -81,7 +81,7 @@ test('inoriginal English DOM captions, late updates, imports, moved videos and c
     await page.getByRole('button', { name: 'nothing!', exact: true }).waitFor();
     assert.equal(await page.locator('.caption').textContent(), 'I have done nothing!');
     assert.equal(await page.getByRole('button', { name: 'Перевод', exact: true }).count(), 0);
-    assert.equal(await page.locator('.player-subs').first().evaluate(node => getComputedStyle(node).opacity), '0');
+    assert.deepEqual(await page.locator('.player-subs').first().evaluate(node => [getComputedStyle(node).clipPath, getComputedStyle(node).pointerEvents, getComputedStyle(node).opacity]), ['inset(100%)', 'none', '1']);
     await page.evaluate(() => { document.querySelector('.sub-en').textContent = 'Updated caption'; });
     await page.getByRole('button', { name: 'Updated', exact: true }).waitFor();
     await page.locator('input[type=file]').setInputFiles({ name: 'test.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\nImported subtitle\n') });
@@ -93,17 +93,17 @@ test('inoriginal English DOM captions, late updates, imports, moved videos and c
     await page.evaluate(() => document.querySelector('#destination').prepend(document.querySelector('video')));
     await page.getByRole('button', { name: 'Moved', exact: true }).waitFor();
     assert.equal(await page.locator('input[type=file]').count(), 1, 'moving video retains a single overlay');
-    assert.equal(await page.locator('.player-subs').first().evaluate(node => node.style.opacity), '', 'old player presentation is restored');
-    assert.equal(await page.locator('.player-subs').nth(1).evaluate(node => getComputedStyle(node).opacity), '0');
+    assert.deepEqual(await page.locator('.player-subs').first().evaluate(node => [node.style.getPropertyValue('clip-path'), node.style.getPropertyPriority('clip-path'), node.style.getPropertyValue('pointer-events'), node.style.getPropertyPriority('pointer-events'), node.style.opacity]), ['', '', '', '', ''], 'old player presentation is restored');
+    assert.deepEqual(await page.locator('.player-subs').nth(1).evaluate(node => [getComputedStyle(node).clipPath, getComputedStyle(node).pointerEvents, getComputedStyle(node).opacity]), ['inset(100%)', 'none', '1']);
     await page.evaluate(() => { document.querySelector('#destination .player-subs').outerHTML = '<div class="player-subs"><div class="sub-line sub-en">Replacement caption</div></div>'; });
     await page.getByRole('button', { name: 'Replacement', exact: true }).waitFor();
     await page.evaluate(() => window.extensionMessage({ action: 'toggle' }));
-    assert.equal(await page.locator('#destination .player-subs').evaluate(node => node.style.opacity), '');
+    assert.deepEqual(await page.locator('#destination .player-subs').evaluate(node => [node.style.getPropertyValue('clip-path'), node.style.getPropertyPriority('clip-path'), node.style.getPropertyValue('pointer-events'), node.style.getPropertyPriority('pointer-events'), node.style.opacity]), ['', '', '', '', '']);
     await page.evaluate(() => window.extensionMessage({ action: 'toggle' }));
     await page.getByRole('button', { name: 'Replacement', exact: true }).waitFor();
     await page.evaluate(() => document.querySelector('video').remove());
     await page.locator('input[type=file]').waitFor({ state: 'detached' });
-    assert.equal(await page.locator('#destination .player-subs').evaluate(node => node.style.opacity), '');
+    assert.deepEqual(await page.locator('#destination .player-subs').evaluate(node => [node.style.getPropertyValue('clip-path'), node.style.getPropertyPriority('clip-path'), node.style.getPropertyValue('pointer-events'), node.style.getPropertyPriority('pointer-events'), node.style.opacity]), ['', '', '', '', '']);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
@@ -114,14 +114,14 @@ test('unavailable English captions preserve original subtitles until an imported
     const page = await browser.newPage();
     await page.setContent('<section class="screen-player"><video style="width:640px;height:360px"></video><div class="player-subs"><div class="sub-line sub-ru">Перевод</div></div></section>');
     await inject(page);
-    assert.equal(await page.locator('.player-subs').evaluate(node => node.style.opacity), '');
+    assert.deepEqual(await page.locator('.player-subs').evaluate(node => [node.style.getPropertyValue('clip-path'), node.style.getPropertyPriority('clip-path'), node.style.getPropertyValue('pointer-events'), node.style.getPropertyPriority('pointer-events'), node.style.opacity]), ['', '', '', '', '']);
     assert.equal(await page.locator('.caption').isVisible(), false);
     await page.locator('input[type=file]').setInputFiles({ name: 'test.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\nImported caption\n') });
     await page.getByRole('button', { name: 'Imported', exact: true }).waitFor();
-    assert.equal(await page.locator('.player-subs').evaluate(node => getComputedStyle(node).opacity), '0');
+    assert.deepEqual(await page.locator('.player-subs').evaluate(node => [getComputedStyle(node).clipPath, getComputedStyle(node).pointerEvents, getComputedStyle(node).opacity]), ['inset(100%)', 'none', '1']);
     await page.keyboard.press('Alt+Shift+O');
     await page.getByRole('button', { name: 'Use site captions', exact: true }).click();
-    assert.equal(await page.locator('.player-subs').evaluate(node => node.style.opacity), '');
+    assert.deepEqual(await page.locator('.player-subs').evaluate(node => [node.style.getPropertyValue('clip-path'), node.style.getPropertyPriority('clip-path'), node.style.getPropertyValue('pointer-events'), node.style.getPropertyPriority('pointer-events'), node.style.opacity]), ['', '', '', '', '']);
     assert.equal(await page.locator('.caption').isVisible(), false);
   } finally { await browser.close(); }
 });
@@ -131,7 +131,7 @@ test('recognized generic players remain isolated and restore original caption st
   try {
     const page = await browser.newPage();
     const players = [['video-js', 'vjs-text-track-display'], ['jwplayer', 'jw-captions'], ['plyr', 'plyr__captions'], ['shaka-video-container', 'shaka-text-container'], ['dplayer', 'dplayer-subtitle']];
-    await page.setContent(players.map(([player, caption], index) => `<section class="${player}"><video></video><div class="${caption}" style="opacity:0.8;pointer-events:auto">Caption ${index}</div></section>`).join(''));
+    await page.setContent(players.map(([player, caption], index) => `<section class="${player}"><video></video><div class="${caption}" style="opacity:0.8;clip-path:circle(40%) !important;pointer-events:auto !important">Caption ${index}</div></section>`).join(''));
     await page.addScriptTag({ path: 'extension/captions.js' });
     const result = await page.evaluate(() => {
       const texts = []; const sources = [];
@@ -139,15 +139,133 @@ test('recognized generic players remain isolated and restore original caption st
         const source = SubplayerCaptions.attach(video, text => { texts[index] = text; });
         sources.push(source); source.setEnabled(true);
       });
-      const hidden = [...document.querySelectorAll('section > div')].map(node => getComputedStyle(node).opacity);
+      const nodes = [...document.querySelectorAll('section > div')];
+      const hidden = nodes.map(node => ({ clipPath: getComputedStyle(node).clipPath, pointer: getComputedStyle(node).pointerEvents, opacity: getComputedStyle(node).opacity }));
       const acquired = texts.slice();
+      nodes[0].style.cssText = 'opacity: 0.6; clip-path: ellipse(20% 30%) !important; pointer-events: auto !important';
+      sources.forEach(source => source.refresh());
+      const rewritten = nodes[0].getAttribute('style');
       sources.forEach(source => source.dispose());
-      const restored = [...document.querySelectorAll('section > div')].map(node => node.getAttribute('style'));
-      return { texts: acquired, hidden, restored };
+      const restored = nodes.map(node => ({ clipPath: node.style.getPropertyValue('clip-path'), clipPriority: node.style.getPropertyPriority('clip-path'), pointer: node.style.getPropertyValue('pointer-events'), pointerPriority: node.style.getPropertyPriority('pointer-events') }));
+      return { texts: acquired, hidden, rewritten, restored };
     });
-    assert.deepEqual(result.hidden, players.map(() => '0'));
-    assert.ok(result.restored.every(style => style.includes('opacity: 0.8') && style.includes('pointer-events: auto')));
+    assert.deepEqual(result.hidden, players.map(() => ({ clipPath: 'inset(100%)', pointer: 'none', opacity: '0.8' })));
+    assert.ok(result.rewritten.includes('inset(100%)') && result.rewritten.includes('pointer-events: none'));
+    assert.deepEqual(result.restored[0], { clipPath: 'ellipse(20% 30%)', clipPriority: 'important', pointer: 'auto', pointerPriority: 'important' });
+    assert.ok(result.restored.slice(1).every(style => style.clipPath === 'circle(40%)' && style.clipPriority === 'important' && style.pointer === 'auto' && style.pointerPriority === 'important'));
     assert.deepEqual(result.texts, players.map((_, index) => 'Caption ' + index));
+  } finally { await browser.close(); }
+});
+
+test('PlayerJS subtitles are detected, replaced and restored on cleanup', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<pjsdiv id="pjsdiv"><video></video><pjsdiv id="pjsdiv_subtitle"><span><i>A species<br>much like our own.</i></span></pjsdiv></pjsdiv>');
+    await page.addScriptTag({ path: 'extension/captions.js' });
+    const result = await page.evaluate(async () => {
+      let text = '';
+      const source = SubplayerCaptions.attach(document.querySelector('video'), value => { text = value; });
+      source.setEnabled(true);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const subtitle = document.querySelector('#pjsdiv_subtitle');
+      const hidden = [getComputedStyle(subtitle).clipPath, getComputedStyle(subtitle).pointerEvents];
+      const captured = text;
+      source.dispose();
+      return { text: captured, hidden, restored: [subtitle.style.getPropertyValue('clip-path'), subtitle.style.getPropertyValue('pointer-events')] };
+    });
+    assert.equal(result.text, 'A species\nmuch like our own.');
+    assert.deepEqual(result.hidden, ['inset(100%)', 'none']);
+    assert.deepEqual(result.restored, ['', '']);
+  } finally { await browser.close(); }
+});
+
+
+test('site-selected subtitle labels override fallback tracks and update when active option changes', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<section class="video-js"><video></video><ul><li aria-selected="false">English</li><li class="active_2WE" aria-selected="true">Russian</li></ul></section>');
+    await page.addScriptTag({ path: 'extension/captions.js' });
+    const result = await page.evaluate(async () => {
+      const english = Object.assign(new EventTarget(), { kind: 'subtitles', label: 'English', language: 'en', mode: 'disabled', cues: [{}], activeCues: [{ text: 'English cue' }] });
+      const russian = Object.assign(new EventTarget(), { kind: 'subtitles', label: 'Russian', language: 'ru', mode: 'disabled', cues: [{}], activeCues: [{ text: 'Russian cue' }] });
+      const englishCc = Object.assign(new EventTarget(), { kind: 'subtitles', label: 'English CC', language: 'en', mode: 'disabled', cues: [{}], activeCues: [{ text: 'English CC cue' }] });
+      const list = Object.assign(new EventTarget(), { 0: english, 1: russian, 2: englishCc, length: 3 });
+      const video = document.querySelector('video'); Object.defineProperty(video, 'textTracks', { value: list });
+      let text; const source = SubplayerCaptions.attach(video, value => { text = value; }); source.setEnabled(true);
+      const initiallySelected = source.getSelectedTrack();
+      const firstText = text;
+      const options = document.querySelectorAll('li');
+      options[1].classList.remove('active_2WE'); options[0].setAttribute('aria-selected', 'true'); options[1].setAttribute('aria-selected', 'false');
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const switchedText = text, switchedTrack = source.getSelectedTrack();
+      source.setPreferredTrack('Russian');
+      options[0].setAttribute('aria-selected', 'false'); options[1].setAttribute('aria-selected', 'false');
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const preferredText = text;
+      source.dispose();
+      return { initiallySelected, firstText, switchedTrack, switchedText, preferredText };
+    });
+    assert.deepEqual(result.initiallySelected, { label: 'Russian', language: 'ru' });
+    assert.equal(result.firstText, 'Russian cue');
+    assert.deepEqual(result.switchedTrack, { label: 'English', language: 'en' });
+    assert.equal(result.switchedText, 'English cue');
+    assert.equal(result.preferredText, 'Russian cue', 'saved track preference is used if the site no longer marks an active option');
+  } finally { await browser.close(); }
+});
+
+test('manual track cycling is offered only when site selection is unknown and yields to site detection', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<section class="video-js"><video></video><ul><li>English</li><li>Russian</li></ul></section>');
+    await page.addScriptTag({ path: 'extension/captions.js' });
+    const result = await page.evaluate(() => {
+      const english = Object.assign(new EventTarget(), { kind: 'subtitles', label: 'English', language: 'en', mode: 'disabled', cues: [{}], activeCues: [{ text: 'English cue' }] });
+      const russian = Object.assign(new EventTarget(), { kind: 'subtitles', label: 'Russian', language: 'ru', mode: 'disabled', cues: [{}], activeCues: [{ text: 'Russian cue' }] });
+      const list = Object.assign(new EventTarget(), { 0: english, 1: russian, length: 2 });
+      const video = document.querySelector('video'); Object.defineProperty(video, 'textTracks', { value: list });
+      let text; const source = SubplayerCaptions.attach(video, value => { text = value; }); source.setEnabled(true);
+      const initiallyAvailable = source.getTrackControlState().available;
+      const first = source.cycleTrack();
+      const firstText = text;
+      const second = source.cycleTrack();
+      document.querySelectorAll('li')[0].classList.add('active');
+      document.querySelectorAll('li')[0].setAttribute('aria-selected', 'true');
+      source.refresh();
+      const detected = { available: source.getTrackControlState().available, selected: source.getSelectedTrack(), text };
+      const refusedCycle = source.cycleTrack();
+      source.dispose();
+      return { initiallyAvailable, first, firstText, second, detected, refusedCycle };
+    });
+    assert.equal(result.initiallyAvailable, true);
+    assert.deepEqual(result.first, { label: 'Russian', language: 'ru' });
+    assert.equal(result.firstText, 'Russian cue');
+    assert.deepEqual(result.second, { label: 'English', language: 'en' });
+    assert.deepEqual(result.detected, { available: false, selected: { label: 'English', language: 'en' }, text: 'English cue' });
+    assert.equal(result.refusedCycle, null);
+  } finally { await browser.close(); }
+});
+
+test('PlayerJS-style native subtitle tracks expose manual switching when no site track menu is present', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+    await page.setContent('<div class="allplay__video-wrapper"><div class="active">English</div><video class="allplay__video" style="width:800px;height:450px"><track kind="captions" srclang="ru" label="Russian"><track kind="captions" srclang="en" label="English"></video></div>');
+    await page.evaluate(() => {
+      const video = document.querySelector('video');
+      const russian = Object.assign(new EventTarget(), { kind: 'captions', label: 'Russian', language: 'ru', mode: 'disabled', cues: [{}], activeCues: [{ text: 'Russian cue' }] });
+      const english = Object.assign(new EventTarget(), { kind: 'captions', label: 'English', language: 'en', mode: 'disabled', cues: [{}], activeCues: [{ text: 'English cue' }] });
+      Object.defineProperty(video, 'textTracks', { value: Object.assign(new EventTarget(), { 0: russian, 1: english, length: 2 }) });
+    });
+    await inject(page);
+    await page.evaluate(() => window.extensionMessage({ action: 'settings', open: true }));
+    const switchButton = page.getByRole('button', { name: /Switch subtitle track/ });
+    await switchButton.waitFor({ state: 'visible' });
+    assert.match(await switchButton.textContent(), /English/);
+    await switchButton.click();
+    assert.match(await switchButton.textContent(), /Russian/);
   } finally { await browser.close(); }
 });
 
@@ -190,4 +308,127 @@ test('real disabled WebVTT tracks load without browser-native caption rendering'
     await page.evaluate(() => window.extensionMessage({ action: 'toggle' }));
     assert.equal(await page.evaluate(() => document.querySelector('video').textTracks[0].mode), 'disabled');
   } finally { await browser.close(); }
+});
+
+async function withDomCueSource(check) {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<section class="screen-player"><video></video><div class="player-subs"><div class="sub-line sub-en">Before. Current fragment</div><div class="sub-line sub-ru">Другой язык</div></div></section>');
+    await page.evaluate(() => {
+      window.now = 5; window.isSeeking = false; window.mediaSource = 'episode-1';
+      window.trackList = new EventTarget(); trackList.length = 0;
+      const video = document.querySelector('video');
+      Object.defineProperties(video, {
+        currentTime: { configurable: true, get: () => window.now },
+        duration: { configurable: true, get: () => 120 },
+        seeking: { configurable: true, get: () => window.isSeeking },
+        currentSrc: { configurable: true, get: () => window.mediaSource },
+        textTracks: { configurable: true, value: trackList }
+      });
+    });
+    await page.addScriptTag({ path: 'extension/captions.js' });
+    await page.evaluate(() => {
+      window.source = SubplayerCaptions.attach(document.querySelector('video'), () => {});
+      source.setEnabled(true);
+    });
+    await check(page);
+  } finally { await browser.close(); }
+}
+
+test('DOM caption sources expose estimated paused context and completed primary cue history', async () => {
+  await withDomCueSource(async page => {
+    const initial = [{ start: 3, end: 7, text: 'Before. Current fragment', estimated: true }];
+    assert.deepEqual(await page.evaluate(() => source.getSelectedCues()), initial);
+    assert.deepEqual(await page.evaluate(() => {
+      const cues = source.getSelectedCues(); cues[0].text = 'Mutated copy';
+      return source.getSelectedCues();
+    }), initial);
+    const changed = await page.evaluate(() => {
+      window.now = 6.5; document.querySelector('.sub-en').textContent = 'Next sentence.';
+      source.refresh(); return source.getSelectedCues();
+    });
+    assert.deepEqual(changed, [
+      { start: 3, end: 6.5, text: 'Before. Current fragment', estimated: true },
+      { start: 6.5, end: 8.5, text: 'Next sentence.', estimated: true }
+    ]);
+    assert.deepEqual(await page.evaluate(() => {
+      window.now = 7; document.querySelector('.sub-en').textContent = '';
+      source.refresh(); return source.getSelectedCues();
+    }), [
+      { start: 3, end: 6.5, text: 'Before. Current fragment', estimated: true },
+      { start: 6.5, end: 7, text: 'Next sentence.', estimated: true }
+    ]);
+  });
+});
+
+test('DOM cue observation separates seeks and clears old source, player and disabled history', async () => {
+  await withDomCueSource(async page => {
+    const sought = await page.evaluate(() => {
+      const video = document.querySelector('video');
+      window.now = 6; video.dispatchEvent(new Event('timeupdate'));
+      window.now = 50; window.isSeeking = true; video.dispatchEvent(new Event('seeking'));
+      const seeking = source.getSelectedCues();
+      document.querySelector('.sub-en').textContent = 'At destination.';
+      window.isSeeking = false; video.dispatchEvent(new Event('seeked'));
+      return { seeking, after: source.getSelectedCues() };
+    });
+    assert.deepEqual(sought.seeking, [{ start: 3, end: 6, text: 'Before. Current fragment', estimated: true }]);
+    assert.deepEqual(sought.after, [
+      { start: 3, end: 6, text: 'Before. Current fragment', estimated: true },
+      { start: 48, end: 52, text: 'At destination.', estimated: true }
+    ]);
+    const replaced = await page.evaluate(() => {
+      window.mediaSource = 'episode-2'; window.now = 1;
+      document.querySelector('.sub-en').textContent = 'New source.';
+      source.refresh(); return source.getSelectedCues();
+    });
+    assert.deepEqual(replaced, [{ start: 0, end: 3, text: 'New source.', estimated: true }]);
+    const moved = await page.evaluate(() => {
+      const player = document.createElement('section'); player.className = 'screen-player';
+      player.innerHTML = '<div class="player-subs"><div class="sub-line sub-en">New player.</div></div>';
+      document.body.append(player); player.prepend(document.querySelector('video'));
+      source.refresh(); return source.getSelectedCues();
+    });
+    assert.deepEqual(moved, [{ start: 0, end: 3, text: 'New player.', estimated: true }]);
+    assert.deepEqual(await page.evaluate(() => { source.setEnabled(false); return source.getSelectedCues(); }), []);
+    assert.deepEqual(await page.evaluate(() => { source.setEnabled(true); return source.getSelectedCues(); }), moved);
+  });
+});
+
+test('native track timing replaces DOM history and track removal starts fresh DOM observations', async () => {
+  await withDomCueSource(async page => {
+    assert.deepEqual(await page.evaluate(() => {
+      const track = new EventTarget();
+      Object.assign(track, { kind: 'subtitles', language: 'en', mode: 'showing', cues: [{ startTime: 1, endTime: 10, text: 'Native sentence.' }], activeCues: [] });
+      trackList[0] = track; trackList.length = 1; trackList.dispatchEvent(new Event('addtrack'));
+      return source.getSelectedCues();
+    }), [{ start: 1, end: 10, text: 'Native sentence.' }]);
+    assert.deepEqual(await page.evaluate(() => {
+      window.now = 9; document.querySelector('.sub-en').textContent = 'DOM restored.';
+      trackList.length = 0; delete trackList[0]; trackList.dispatchEvent(new Event('removetrack'));
+      return source.getSelectedCues();
+    }), [{ start: 7, end: 11, text: 'DOM restored.', estimated: true }]);
+  });
+});
+
+test('DOM caption history remains bounded and does not bridge unreported playback jumps', async () => {
+  await withDomCueSource(async page => {
+    const cues = await page.evaluate(() => {
+      const caption = document.querySelector('.sub-en');
+      for (let index = 1; index <= 5050; index++) {
+        window.now = 5 + index / 100; caption.textContent = `Cue ${index}.`; source.refresh();
+      }
+      return source.getSelectedCues();
+    });
+    assert.equal(cues.length, 5000);
+    assert.equal(cues.at(-1).text, 'Cue 5050.');
+    assert.ok(cues.every(cue => cue.end > cue.start && cue.estimated));
+    const afterJump = await page.evaluate(() => {
+      window.now = 100; document.querySelector('.sub-en').textContent = 'After jump.';
+      source.refresh(); return source.getSelectedCues();
+    });
+    assert.deepEqual(afterJump.at(-1), { start: 98, end: 102, text: 'After jump.', estimated: true });
+    assert.ok(afterJump.every(cue => cue.end - cue.start <= 4));
+  });
 });

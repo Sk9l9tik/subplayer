@@ -1,0 +1,300 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { chromium, firefox } = require('playwright');
+
+async function launch(loadScripts = true, url = 'https://www.youtube.com/watch?v=sFck88rcl4s') {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  const context = await browser.newContext();
+  await context.route('https://www.youtube.com/**', route => route.fulfill({
+    status: 200,
+    contentType: 'text/html',
+    body: '<!doctype html><html><body><div class="html5-video-player"><video style="width:640px;height:360px"></video><button class="ytp-subtitles-button" aria-pressed="true"></button></div></body></html>'
+  }));
+  await context.route('https://example.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body><div class="html5-video-player"><video style="width:640px;height:360px"></video></div></body></html>' }));
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    window.__resourceEntries = [];
+    window.__performanceObservers = [];
+    window.__resourceEntryTime = 0;
+    performance.getEntriesByType = type => type === 'resource' ? window.__resourceEntries.slice() : [];
+    window.PerformanceObserver = class {
+      constructor(callback) { this.callback = callback; window.__performanceObservers.push(this); }
+      observe() {}
+      disconnect() {}
+    };
+    window.emitTimedText = name => {
+      const entry = { name, startTime: ++window.__resourceEntryTime };
+      window.__resourceEntries.push(entry);
+      window.__performanceObservers.forEach(observer => observer.callback({ getEntries: () => [entry] }, observer));
+    };
+  });
+  await page.goto(url);
+  await page.evaluate(() => {
+    window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async () => ({ ok: true }) } };
+    window.fetchRequests = [];
+    window.fetch = async url => {
+      window.fetchRequests.push(String(url));
+      return { ok: true, headers: { get: () => null }, text: async () => window.youtubeResponse };
+    };
+  });
+  if (loadScripts) await loadExtension(page);
+  return { browser, page };
+}
+
+async function loadExtension(page) {
+  for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+}
+
+const json3 = events => JSON.stringify({ events });
+
+test('YouTube JSON3 and XML response formats parse into timed cues', async () => {
+  const { browser, page } = await launch();
+  try {
+    const parsed = await page.evaluate(() => ({
+      json: SubplayerSubtitles.parseYoutube(JSON.stringify({ events: [
+        { tStartMs: 1000, dDurationMs: 2000, segs: [{ utf8: 'Hello ' }, { utf8: 'world.' }] },
+        { tStartMs: 3000, dDurationMs: 2000, segs: [{ utf8: 'Next sentence.' }] }
+      ] })),
+      legacy: SubplayerSubtitles.parseYoutube('<transcript><text start="1" dur="2">Hello &amp; goodbye</text></transcript>'),
+      srv3: SubplayerSubtitles.parseYoutube('<timedtext><body><p t="1000" d="2000"><s>Hello </s><s>world.</s></p></body></timedtext>')
+    }));
+    assert.deepEqual(parsed.json, [
+      { start: 1, end: 3, text: 'Hello world.' },
+      { start: 3, end: 5, text: 'Next sentence.' }
+    ]);
+    assert.deepEqual(parsed.legacy, [{ start: 1, end: 3, text: 'Hello & goodbye' }]);
+    assert.deepEqual(parsed.srv3, [{ start: 1, end: 3, text: 'Hello world.' }]);
+  } finally { await browser.close(); }
+});
+
+test('YouTube player request loads full future captions once and exposes them to sentence export', async () => {
+  const { browser, page } = await launch();
+  try {
+    await page.evaluate(() => {
+      window.youtubeResponse = `<transcript><text start="10" dur="2">Selected sentence</text><text start="12" dur="2">continues.</text><text start="14" dur="2">Future sentence boundary.</text></transcript>`;
+      const video = document.querySelector('video');
+      Object.defineProperty(video, 'duration', { configurable: true, value: 30 });
+      Object.defineProperty(video, 'currentTime', { configurable: true, writable: true, value: 10.5 });
+      const caption = document.createElement('div');
+      caption.className = 'ytp-caption-segment';
+      caption.textContent = 'Selected sentence';
+      document.querySelector('.html5-video-player').append(caption);
+      window.emitTimedText('https://www.youtube.com/api/timedtext?v=sFck88rcl4s&lang=en&fmt=srv3');
+    });
+    await page.waitForFunction(() => document.querySelector('video').__subplayerState.captionSource.getSelectedCues().some(cue => cue.text === 'Future sentence boundary.'));
+    await page.evaluate(() => {
+      const video = document.querySelector('video');
+      video.currentTime = 10.5;
+      video.dispatchEvent(new Event('timeupdate'));
+    });
+    await page.getByRole('button', { name: 'Selected', exact: true }).click();
+    await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+    await panel.waitFor();
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), 'Selected sentence continues.');
+    assert.ok(await panel.locator('.audio-marker').evaluateAll(nodes => nodes.some(node => node.title === 'Future sentence boundary.')));
+    assert.deepEqual(await page.evaluate(() => window.fetchRequests), ['https://www.youtube.com/api/timedtext?v=sFck88rcl4s&lang=en&fmt=srv3']);
+    await page.evaluate(() => {
+      const video = document.querySelector('video');
+      video.dispatchEvent(new Event('timeupdate'));
+      document.querySelector('video').__subplayerState.captionSource.refresh();
+    });
+    assert.deepEqual(await page.evaluate(() => window.fetchRequests), ['https://www.youtube.com/api/timedtext?v=sFck88rcl4s&lang=en&fmt=srv3'], 'unchanged request URL is not fetched twice');
+  } finally { await browser.close(); }
+});
+
+test('Anki waits for in-flight YouTube captions before opening the editable sentence form', async () => {
+  const { browser, page } = await launch();
+  try {
+    await page.evaluate(() => {
+      window.pendingCaptionFetch = null;
+      window.fetch = url => new Promise(resolve => { window.pendingCaptionFetch = { url: String(url), resolve }; });
+      const video = document.querySelector('video');
+      Object.defineProperty(video, 'duration', { configurable: true, value: 30 });
+      Object.defineProperty(video, 'currentTime', { configurable: true, writable: true, value: 10.5 });
+      const caption = document.createElement('div');
+      caption.className = 'ytp-caption-segment';
+      caption.textContent = 'Selected';
+      document.querySelector('.html5-video-player').append(caption);
+      window.emitTimedText('https://www.youtube.com/api/timedtext?v=sFck88rcl4s&lang=en&fmt=json3');
+    });
+    await page.waitForFunction(() => window.pendingCaptionFetch !== null);
+    await page.getByRole('button', { name: 'Selected', exact: true }).click();
+    const dictionary = page.getByRole('dialog', { name: 'Dictionary', exact: true });
+    const anki = dictionary.getByRole('button', { name: '+ Anki', exact: true });
+    await anki.click();
+    const loading = dictionary.getByRole('button', { name: /Loading subtitles/ });
+    await loading.waitFor();
+    assert.equal(await loading.isDisabled(), true);
+    assert.equal(await page.getByRole('dialog', { name: 'Anki Export', exact: true }).count(), 0);
+
+    await page.evaluate(() => window.pendingCaptionFetch.resolve({
+      ok: true,
+      headers: { get: () => null },
+      text: async () => JSON.stringify({ events: [
+        { tStartMs: 10000, dDurationMs: 2000, segs: [{ utf8: 'Selected sentence' }] },
+        { tStartMs: 12000, dDurationMs: 2000, segs: [{ utf8: 'continues.' }] },
+        { tStartMs: 14000, dDurationMs: 2000, segs: [{ utf8: 'Future sentence boundary.' }] }
+      ] })
+    }));
+    const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+    await panel.waitFor();
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), 'Selected sentence continues.');
+    assert.ok(await panel.locator('.audio-marker').evaluateAll(nodes => nodes.some(node => node.title === 'Future sentence boundary.')));
+  } finally { await browser.close(); }
+});
+
+test('Dismissing dictionary while YouTube captions are loading does not reopen export later', async () => {
+  const { browser, page } = await launch();
+  try {
+    await page.evaluate(() => {
+      window.pendingCaptionFetch = null;
+      window.fetch = url => new Promise(resolve => { window.pendingCaptionFetch = { url: String(url), resolve }; });
+      const video = document.querySelector('video');
+      Object.defineProperty(video, 'duration', { configurable: true, value: 30 });
+      Object.defineProperty(video, 'currentTime', { configurable: true, writable: true, value: 10.5 });
+      const caption = document.createElement('div');
+      caption.className = 'ytp-caption-segment';
+      caption.textContent = 'Selected';
+      document.querySelector('.html5-video-player').append(caption);
+      window.emitTimedText('https://www.youtube.com/api/timedtext?v=sFck88rcl4s&lang=en&fmt=json3');
+    });
+    await page.waitForFunction(() => window.pendingCaptionFetch !== null);
+    await page.getByRole('button', { name: 'Selected', exact: true }).click();
+    const dictionary = page.getByRole('dialog', { name: 'Dictionary', exact: true });
+    await dictionary.getByRole('button', { name: '+ Anki', exact: true }).click();
+    await dictionary.getByRole('button', { name: /Loading subtitles/ }).waitFor();
+    await dictionary.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.evaluate(() => window.pendingCaptionFetch.resolve({
+      ok: true,
+      headers: { get: () => null },
+      text: async () => JSON.stringify({ events: [{ tStartMs: 10000, dDurationMs: 2000, segs: [{ utf8: 'Selected sentence.' }] }] })
+    }));
+    await page.waitForTimeout(50);
+    assert.equal(await page.getByRole('dialog', { name: 'Anki Export', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('dialog', { name: 'Dictionary', exact: true }).count(), 0);
+  } finally { await browser.close(); }
+});
+
+test('YouTube timedtext resource observed before attachment is acquired from buffered entries', async () => {
+  const { browser, page } = await launch(false);
+  try {
+    await page.evaluate(() => {
+      window.youtubeResponse = JSON.stringify({ events: [{ tStartMs: 1000, dDurationMs: 2000, segs: [{ utf8: 'Buffered cue.' }] }] });
+      window.emitTimedText('https://www.youtube.com/api/timedtext?v=sFck88rcl4s&lang=en&fmt=json3');
+    });
+    await loadExtension(page);
+    await page.waitForFunction(() => document.querySelector('video').__subplayerState.captionSource.getSelectedCues().some(cue => cue.text === 'Buffered cue.'));
+    assert.deepEqual(await page.evaluate(() => window.fetchRequests), ['https://www.youtube.com/api/timedtext?v=sFck88rcl4s&lang=en&fmt=json3']);
+  } finally { await browser.close(); }
+});
+
+test('timedtext resources from non-YouTube pages are ignored', async () => {
+  const { browser, page } = await launch(true, 'https://example.com/watch?v=sFck88rcl4s');
+  try {
+    await page.evaluate(() => window.emitTimedText('https://example.com/api/timedtext?v=sFck88rcl4s&lang=en&fmt=json3'));
+    await page.waitForTimeout(20);
+    assert.deepEqual(await page.evaluate(() => window.fetchRequests), []);
+  } finally { await browser.close(); }
+});
+
+test('YouTube full-track fetch failure keeps DOM fallback and native cues take priority', async () => {
+  const { browser, page } = await launch();
+  try {
+    await page.evaluate(() => {
+      window.fetch = async url => { window.fetchRequests.push(String(url)); throw new Error('offline'); };
+      const video = document.querySelector('video');
+      video.currentTime = 4;
+      const caption = document.createElement('div');
+      caption.className = 'ytp-caption-segment';
+      caption.textContent = 'DOM fallback caption.';
+      document.querySelector('.html5-video-player').append(caption);
+      window.emitTimedText('https://www.youtube.com/api/timedtext?v=sFck88rcl4s&lang=en&fmt=json3');
+      video.dispatchEvent(new Event('timeupdate'));
+    });
+    await page.waitForFunction(() => window.fetchRequests.length === 1);
+    const fallback = await page.evaluate(() => document.querySelector('video').__subplayerState.captionSource.getSelectedCues());
+    assert.ok(fallback.some(cue => cue.text === 'DOM fallback caption.' && cue.estimated));
+
+    const native = await page.evaluate(() => {
+      const video = document.querySelector('video');
+      const cue = { startTime: 1, endTime: 3, text: 'Native caption.' };
+      const track = Object.assign(new EventTarget(), { kind: 'subtitles', label: 'English', language: 'en', mode: 'disabled', cues: [cue], activeCues: [cue] });
+      const list = Object.assign(new EventTarget(), { 0: track, length: 1 });
+      Object.defineProperty(video, 'textTracks', { configurable: true, value: list });
+      video.__subplayerState.captionSource.refresh();
+      return video.__subplayerState.captionSource.getSelectedCues();
+    });
+    assert.deepEqual(native, [{ start: 1, end: 3, text: 'Native caption.' }]);
+  } finally { await browser.close(); }
+});
+
+test('oversized streamed captions are cancelled and DOM history remains available', async () => {
+  const { browser, page } = await launch();
+  try {
+    await page.evaluate(() => {
+      window.streamCancelled = false;
+      window.fetch = async () => new Response(new ReadableStream({
+        pull(controller) { controller.enqueue(new TextEncoder().encode('x'.repeat(2 * 1024 * 1024 + 1))); },
+        cancel() { window.streamCancelled = true; }
+      }));
+      const video = document.querySelector('video');
+      video.currentTime = 4;
+      const caption = document.createElement('div');
+      caption.className = 'ytp-caption-segment';
+      caption.textContent = 'DOM fallback after oversized response.';
+      document.querySelector('.html5-video-player').append(caption);
+      window.emitTimedText('https://www.youtube.com/api/timedtext?v=sFck88rcl4s&lang=en&fmt=json3');
+      video.dispatchEvent(new Event('timeupdate'));
+    });
+    await page.waitForFunction(() => window.streamCancelled);
+    const cues = await page.evaluate(() => document.querySelector('video').__subplayerState.captionSource.getSelectedCues());
+    assert.ok(cues.some(cue => cue.text === 'DOM fallback after oversized response.' && cue.estimated));
+  } finally { await browser.close(); }
+});
+
+test('YouTube responses are invalidated by newer tracks, navigation, and disposal', async () => {
+  const { browser, page } = await launch();
+  try {
+    await page.evaluate(() => {
+      window.pendingFetches = [];
+      window.fetch = url => new Promise(resolve => window.pendingFetches.push({ url: String(url), resolve }));
+      window.emitTimedText('https://www.youtube.com/api/timedtext?v=sFck88rcl4s&lang=en&fmt=json3');
+    });
+    await page.waitForFunction(() => window.pendingFetches.length === 1);
+    await page.evaluate(() => window.emitTimedText('https://www.youtube.com/api/timedtext?v=sFck88rcl4s&lang=fr&fmt=json3'));
+    await page.waitForFunction(() => window.pendingFetches.length === 2);
+    await page.evaluate(() => {
+      const response = events => ({ ok: true, headers: { get: () => null }, text: async () => JSON.stringify({ events }) });
+      window.pendingFetches[0].resolve(response([{ tStartMs: 1000, dDurationMs: 2000, segs: [{ utf8: 'Stale English.' }] }]));
+      window.pendingFetches[1].resolve(response([{ tStartMs: 1000, dDurationMs: 2000, segs: [{ utf8: 'Current French.' }] }]));
+    });
+    await page.waitForFunction(() => document.querySelector('video').__subplayerState.captionSource.getSelectedCues().some(cue => cue.text === 'Current French.'));
+    const cues = await page.evaluate(() => document.querySelector('video').__subplayerState.captionSource.getSelectedCues());
+    assert.ok(cues.some(cue => cue.text === 'Current French.'));
+    assert.ok(!cues.some(cue => cue.text === 'Stale English.'));
+
+    await page.evaluate(() => window.emitTimedText('https://www.youtube.com/api/timedtext?v=sFck88rcl4s&lang=de&fmt=json3'));
+    await page.waitForFunction(() => window.pendingFetches.length === 3);
+    await page.evaluate(() => {
+      history.pushState({}, '', '/watch?v=next-video');
+      document.querySelector('video').dispatchEvent(new Event('timeupdate'));
+      window.pendingFetches[2].resolve({ ok: true, headers: { get: () => null }, text: async () => JSON.stringify({ events: [{ tStartMs: 1000, dDurationMs: 2000, segs: [{ utf8: 'Stale after navigation.' }] }] }) });
+    });
+    await page.waitForTimeout(0);
+    let afterNavigation = await page.evaluate(() => document.querySelector('video').__subplayerState.captionSource.getSelectedCues());
+    assert.ok(!afterNavigation.some(cue => cue.text === 'Stale after navigation.'));
+
+    await page.evaluate(() => window.emitTimedText('https://www.youtube.com/api/timedtext?v=next-video&lang=en&fmt=json3'));
+    await page.waitForFunction(() => window.pendingFetches.length === 4);
+    await page.evaluate(() => {
+      document.querySelector('video').__subplayerState.captionSource.dispose();
+      window.pendingFetches[3].resolve({ ok: true, headers: { get: () => null }, text: async () => JSON.stringify({ events: [{ tStartMs: 1000, dDurationMs: 2000, segs: [{ utf8: 'Stale after disposal.' }] }] }) });
+    });
+    await page.waitForTimeout(0);
+    const afterDispose = await page.evaluate(() => document.querySelector('video').__subplayerState.captionSource.getSelectedCues());
+    assert.deepEqual(afterDispose, []);
+  } finally { await browser.close(); }
+});

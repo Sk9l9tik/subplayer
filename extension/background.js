@@ -9,7 +9,7 @@ browser.runtime.onMessage.addListener((message, sender) => {
   if (sender.id !== browser.runtime.id || !message || !ACTIONS.has(message.action)) {
     return undefined;
   }
-  if (JSON.stringify(message).length > 900000) {
+  if (new TextEncoder().encode(JSON.stringify(message)).length > 900 * 1024) {
     return Promise.resolve({ ok: false, error: "Request is too large." });
   }
   const key = message.action === "lookup" ? JSON.stringify([message.word, message.sentence]) : null;

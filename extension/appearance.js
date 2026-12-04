@@ -17,11 +17,30 @@
     textAlignment: 'center',
     bottomOffset: 24,
     topOffset: 75,
+    leftOffset: 0,
+    rightOffset: 0,
     width: 94,
     lineHeight: 1,
     letterSpacing: 0,
     italic: false,
-    secondaryLanguage: 'off'
+    secondaryLanguage: 'off',
+    secondaryAppearance: Object.freeze({
+      color: '#ffffff',
+      size: 24,
+      weight: 400,
+      outlineColor: '#000000',
+      outlineWidth: 0,
+      shadowColor: '#000000',
+      shadowWidth: 1,
+      backgroundColor: '#000000',
+      backgroundOpacity: 0.8,
+      fontFamily: 'system-ui, sans-serif',
+      blur: false,
+      textAlignment: 'center',
+      lineHeight: 1,
+      letterSpacing: 0,
+      italic: false
+    })
   });
 
   const rules = {
@@ -40,6 +59,8 @@
     textAlignment: { type: 'textAlignment' },
     bottomOffset: { min: 0, max: 500, step: 1 },
     topOffset: { min: 0, max: 500, step: 1 },
+    leftOffset: { min: 0, max: 500, step: 1 },
+    rightOffset: { min: 0, max: 500, step: 1 },
     width: { min: 10, max: 100, step: 1 },
     lineHeight: { min: 1, max: 3, step: 0.05 },
     letterSpacing: { min: -2, max: 10, step: 0.1 },
@@ -53,7 +74,7 @@
     if (rule.type === 'boolean') return typeof value === 'boolean';
     if (rule.type === 'alignment') return value === 'top' || value === 'bottom';
     if (rule.type === 'textAlignment') return value === 'left' || value === 'center' || value === 'right';
-    if (rule.type === 'language') return typeof value === 'string' && /^[a-z]{2,3}$/.test(value);
+    if (rule.type === 'language') return value === 'auto' || typeof value === 'string' && /^[a-z]{2,3}$/.test(value);
     if (typeof value !== 'number' || !Number.isFinite(value) || value < rule.min || value > rule.max) return false;
     const units = (value - rule.min) / rule.step;
     return Math.abs(units - Math.round(units)) < 1e-8;
@@ -68,7 +89,15 @@
         const descriptor = Object.getOwnPropertyDescriptor(source, key);
         if (descriptor && Object.prototype.hasOwnProperty.call(descriptor, 'value')) candidate = descriptor.value;
       }
-      result[key] = valid(candidate, rules[key]) ? candidate : defaults[key];
+      if (key === 'secondaryAppearance') {
+        const secondary = candidate !== null && typeof candidate === 'object' ? candidate : null;
+        result[key] = {};
+        Object.keys(defaults.secondaryAppearance).forEach(function (styleKey) {
+          const descriptor = secondary && Object.getOwnPropertyDescriptor(secondary, styleKey);
+          const styleValue = descriptor && Object.prototype.hasOwnProperty.call(descriptor, 'value') ? descriptor.value : undefined;
+          result[key][styleKey] = valid(styleValue, rules[styleKey]) ? styleValue : defaults.secondaryAppearance[styleKey];
+        });
+      } else result[key] = valid(candidate, rules[key]) ? candidate : defaults[key];
     });
     return result;
   }
@@ -126,6 +155,27 @@
     style.setProperty('--subtitle-blur', (value.blur ? 6 : 0) + 'px');
   }
 
-  root.SubplayerAppearance = { defaults: defaults, normalize: normalize, apply: apply };
+  function applySecondary(element, settings) {
+    const value = normalize({ secondaryAppearance: settings }).secondaryAppearance;
+    const style = element.style;
+    style.color = value.color;
+    style.fontSize = value.size + 'px';
+    style.fontWeight = String(value.weight);
+    style.fontFamily = value.fontFamily;
+    style.letterSpacing = value.letterSpacing + 'px';
+    style.fontStyle = value.italic ? 'italic' : 'normal';
+    const fontHeight = measureFontHeight({ ...value, size: value.size });
+    const lineHeightPx = Math.max(value.size * value.lineHeight, fontHeight);
+    style.lineHeight = lineHeightPx + 'px';
+    style.setProperty('--subtitle-line-padding', ((lineHeightPx - fontHeight) / 2) + 'px');
+    style.textAlign = value.textAlignment;
+    style.webkitTextStroke = value.outlineWidth + 'px ' + value.outlineColor;
+    style.paintOrder = 'stroke fill';
+    style.textShadow = value.shadowWidth > 0 ? '0 2px ' + value.shadowWidth + 'px ' + value.shadowColor : 'none';
+    style.setProperty('--subtitle-background', rgba(value.backgroundColor, value.backgroundOpacity));
+    style.setProperty('--subtitle-blur', (value.blur ? 6 : 0) + 'px');
+  }
+
+  root.SubplayerAppearance = { defaults: defaults, normalize: normalize, apply: apply, applySecondary: applySecondary };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.SubplayerAppearance;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

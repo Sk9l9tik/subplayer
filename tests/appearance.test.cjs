@@ -21,14 +21,15 @@ test('icon popup loads saved appearance, previews edits, persists, resets and se
     await page.addInitScript(() => {
       window.saved = JSON.parse(sessionStorage.getItem('saved') || 'null') || { subtitleAppearance: { size: 42, color: '#aabbcc' } };
       window.messages = [];
+      window.subtitlesEnabled = true;
       window.browser = {
         storage: { local: {
           get: async () => window.saved,
-          set: async value => { window.saved = structuredClone(value); sessionStorage.setItem('saved', JSON.stringify(value)); }
+          set: async value => { Object.assign(window.saved, structuredClone(value)); sessionStorage.setItem('saved', JSON.stringify(window.saved)); }
         } },
         tabs: {
           query: async () => [{ id: 7 }],
-          sendMessage: async (id, message) => { window.messages.push({ id, message }); return { ok: true }; }
+          sendMessage: async (id, message) => { window.messages.push({ id, message }); if (message.action === 'toggle') { window.subtitlesEnabled = !window.subtitlesEnabled; return { ok: true, enabled: window.subtitlesEnabled }; } return { ok: true }; }
         }
       };
     });
@@ -44,23 +45,81 @@ test('icon popup loads saved appearance, previews edits, persists, resets and se
     await page.reload();
     await size.waitFor();
     assert.equal(await size.inputValue(), '48');
+    const sizeValue = page.getByLabel('Subtitle Size value', { exact: true });
+    await sizeValue.fill('52');
+    await sizeValue.press('Enter');
+    await page.waitForFunction(() => window.saved.subtitleAppearance.size === 52);
+    assert.equal(await size.inputValue(), '52');
+    await sizeValue.fill('999');
+    await sizeValue.press('Enter');
+    assert.equal(await page.evaluate(() => window.saved.subtitleAppearance.size), 52);
+    await sizeValue.fill('');
+    await sizeValue.press('Enter');
+    assert.equal(await page.evaluate(() => window.saved.subtitleAppearance.size), 52);
+    await sizeValue.fill('52');
+    await page.locator('#settings-language').selectOption('ru');
+    await page.waitForFunction(() => window.saved.settingsLanguage === 'ru');
+    await page.getByRole('heading', { name: 'Внешний вид', exact: true }).waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'ru');
+    assert.equal(await page.locator('#appearance-size-value').inputValue(), '52', 'leaving invalid input restores the saved value');
+    const russianSize = page.getByLabel('Размер субтитров — значение', { exact: true });
+    await russianSize.fill('54');
+    await page.getByRole('status').filter({ hasText: 'Внешний вид сохранён' }).waitFor();
+    assert.equal(await page.locator('#appearance-size').inputValue(), '54');
+    await page.reload();
+    await page.getByRole('heading', { name: 'Внешний вид', exact: true }).waitFor();
+    assert.equal(await page.locator('#settings-language').inputValue(), 'ru');
+    assert.equal(await page.locator('#appearance-size').inputValue(), '54');
+    await page.locator('#settings-language').selectOption('en');
+    await page.getByRole('heading', { name: 'Appearance', exact: true }).waitFor();
     await page.getByLabel('Second subtitle language', { exact: true }).selectOption('ru');
     assert.equal(await page.evaluate(() => window.saved.subtitleAppearance.secondaryLanguage), 'ru');
+    await page.getByLabel('Second subtitle language', { exact: true }).selectOption('auto');
+    assert.equal(await page.evaluate(() => window.saved.subtitleAppearance.secondaryLanguage), 'auto');
+    const secondaryGroup = page.locator('[data-secondary-appearance="true"]');
+    assert.equal(await secondaryGroup.isVisible(), true);
+    const secondarySize = page.getByLabel('Second subtitle size', { exact: true });
+    await secondarySize.fill('30');
+    await page.waitForFunction(() => window.saved.subtitleAppearance.secondaryAppearance.size === 30);
+    assert.equal(await page.evaluate(() => window.saved.subtitleAppearance.size), 54, 'secondary styling must not overwrite primary settings');
+    await page.getByLabel('Second subtitle language', { exact: true }).selectOption('off');
+    assert.equal(await secondaryGroup.isVisible(), false);
+    await page.reload();
+    await page.getByLabel('Second subtitle language', { exact: true }).waitFor();
+    assert.equal(await page.getByLabel('Second subtitle language', { exact: true }).inputValue(), 'off');
+    assert.equal(await secondaryGroup.isVisible(), false);
     await page.getByLabel('Subtitle Text Alignment', { exact: true }).selectOption('left');
     assert.equal(await page.evaluate(() => window.saved.subtitleAppearance.textAlignment), 'left');
     assert.equal(await page.locator('.preview').evaluate(el => getComputedStyle(el).textAlign), 'left');
+    await page.getByLabel('Subtitle left offset', { exact: true }).fill('40');
+    await page.getByLabel('Subtitle right offset', { exact: true }).fill('60');
+    await page.waitForFunction(() => window.saved.subtitleAppearance.leftOffset === 40 && window.saved.subtitleAppearance.rightOffset === 60);
+    const previewStageBox = await page.locator('.preview-stage').boundingBox();
+    const previewBox = await page.locator('.preview').boundingBox();
+    assert.ok(previewBox.x >= previewStageBox.x && previewBox.x + previewBox.width <= previewStageBox.x + previewStageBox.width, 'preview stays inside stage after horizontal insets');
+    await page.getByLabel('Subtitle right offset', { exact: true }).fill('100');
+    await page.waitForFunction(() => window.saved.subtitleAppearance.rightOffset === 100);
+    const adjustedPreviewBox = await page.locator('.preview').boundingBox();
+    assert.notEqual(adjustedPreviewBox.width, previewBox.width, 'right inset changes preview bounds');
     await page.getByLabel('Subtitle blur', { exact: true }).check();
     assert.equal(await page.evaluate(() => window.saved.subtitleAppearance.blur), true);
     await page.getByRole('button', { name: 'Reset', exact: true }).click();
     assert.equal(await size.inputValue(), '34');
     assert.equal(await page.evaluate(() => window.saved.subtitleAppearance.blur), false);
-    await page.getByRole('button', { name: 'Toggle subtitles' }).click();
+    const toggle = page.getByRole('button', { name: 'Toggle subtitles' });
+    await toggle.click();
     await page.waitForFunction(() => window.messages.length === 1);
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+    assert.equal(await toggle.locator('.action-icon').textContent(), '○');
     assert.deepEqual(await page.evaluate(() => window.messages[0]), { id: 7, message: { action: 'toggle' } });
+    await toggle.click();
+    await page.waitForFunction(() => window.messages.length === 2);
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+    assert.equal(await toggle.locator('.action-icon').textContent(), '◉');
     await page.evaluate(() => { window.close = () => {}; });
     await page.getByRole('button', { name: 'Player controls' }).click();
-    await page.waitForFunction(() => window.messages.length === 2);
-    assert.deepEqual(await page.evaluate(() => window.messages[1].message), { action: 'settings', open: true });
+    await page.waitForFunction(() => window.messages.length === 3);
+    assert.deepEqual(await page.evaluate(() => window.messages[2].message), { action: 'settings', open: true });
     await page.evaluate(() => { window.browser.tabs.sendMessage = async () => { throw new Error('No receiver'); }; });
     await page.getByRole('button', { name: 'Toggle subtitles' }).click();
     await page.getByRole('status').filter({ hasText: 'Unavailable on this page' }).waitFor();
@@ -74,7 +133,7 @@ test('stored appearance and storage changes update in-video captions without pla
     await page.setContent('<main></main>');
     await page.evaluate(() => {
       window.browser = { storage: {
-        local: { get: async () => ({ subtitleAppearance: { size: 40, width: 80, alignment: 'top', topOffset: 30 } }) },
+        local: { get: async () => ({ subtitleAppearance: { size: 40, width: 80, alignment: 'top', topOffset: 30, leftOffset: 12, rightOffset: 18 } }) },
         onChanged: { addListener(fn) { window.storageChanged = fn; } }
       }, runtime: { onMessage: { addListener(fn) { window.extensionMessage = fn; } } } };
     });
@@ -85,13 +144,25 @@ test('stored appearance and storage changes update in-video captions without pla
     const caption = page.locator('.caption');
     await page.getByRole('button', { name: 'Appearance', exact: true }).waitFor();
     assert.equal(await caption.evaluate(el => el.style.fontSize), '40px');
-    assert.equal(await caption.evaluate(el => el.style.width), '80%');
+    assert.ok((await caption.boundingBox()).width > 0);
     assert.equal(await caption.evaluate(el => el.style.top), '30px');
+    const videoBox = await page.locator('video').boundingBox();
+    const captionBox = await caption.boundingBox();
+    assert.ok(captionBox.x >= videoBox.x && captionBox.x + captionBox.width <= videoBox.x + videoBox.width, 'caption stays inside video after horizontal insets');
+    await page.evaluate(() => window.storageChanged({ subtitleAppearance: { newValue: { size: 40, width: 80, alignment: 'top', topOffset: 30, leftOffset: 12, rightOffset: 50 } } }, 'local'));
+    const adjustedCaptionBox = await caption.boundingBox();
+    assert.notEqual(adjustedCaptionBox.width, captionBox.width, 'right inset changes caption bounds');
+    await page.evaluate(() => window.storageChanged({ subtitleAppearance: { newValue: { size: 40, width: 80, alignment: 'top', topOffset: 30, leftOffset: 500, rightOffset: 500 } } }, 'local'));
+    const extremeCaptionBox = await caption.boundingBox();
+    assert.ok(extremeCaptionBox.x >= videoBox.x && extremeCaptionBox.x + extremeCaptionBox.width <= videoBox.x + videoBox.width, `extreme insets do not overflow video: ${JSON.stringify({ extremeCaptionBox, videoBox })}`);
     await page.evaluate(() => window.storageChanged({ subtitleAppearance: { newValue: { color: '#ff3388', size: 28, bottomOffset: 17, backgroundOpacity: 0.5, blur: true, textAlignment: 'right' } } }, 'local'));
     assert.equal(await caption.evaluate(el => getComputedStyle(el).color), 'rgb(255, 51, 136)');
     assert.equal(await caption.evaluate(el => el.style.fontSize), '28px');
     assert.equal(await caption.evaluate(el => el.style.bottom), '17px');
     assert.equal(await caption.evaluate(el => el.style.top), '');
+    assert.equal(await caption.evaluate(el => el.style.left), '3%');
+    assert.equal(await caption.evaluate(el => el.style.right), '');
+    assert.equal(await caption.evaluate(el => getComputedStyle(el).maxWidth), 'none');
     assert.equal(await caption.evaluate(el => getComputedStyle(el).textAlign), 'right');
     assert.equal(await caption.evaluate(el => el.style.getPropertyValue('--subtitle-background')), 'rgba(0, 0, 0, 0.5)');
     assert.equal(await page.locator('.bar').isVisible(), false);
@@ -99,5 +170,87 @@ test('stored appearance and storage changes update in-video captions without pla
     assert.equal(await page.locator('.bar').isVisible(), true);
     await page.evaluate(() => window.storageChanged({ subtitleAppearance: {} }, 'local'));
     assert.equal(await caption.evaluate(el => el.style.fontSize), '34px');
+  } finally { await browser.close(); }
+});
+
+test('per-site appearance checkbox isolates edits and reset from global and other sites', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.route('https://*.example.test/**', async route => {
+      const file = new URL(route.request().url()).pathname.slice(1);
+      const contentType = file.endsWith('.js') ? 'application/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html';
+      await route.fulfill({ body: await fs.readFile('extension/' + file), contentType });
+    });
+    await page.addInitScript(() => {
+      window.saved = {
+        subtitleAppearance: { size: 34, color: '#ffffff', secondaryLanguage: 'auto', secondaryAppearance: { size: 26 } },
+        subtitleAppearanceSites: { 'other.example.test': { size: 48, color: '#ff0000', secondaryLanguage: 'auto', secondaryAppearance: { size: 32 } } }
+      };
+      window.browser = {
+        storage: { local: {
+          get: async keys => Object.fromEntries(keys.map(key => [key, structuredClone(window.saved[key])])),
+          set: async values => { Object.assign(window.saved, structuredClone(values)); }
+        } },
+        tabs: { query: async () => [{ id: 1, url: location.href }], sendMessage: async () => ({ ok: true }) }
+      };
+    });
+    await page.goto('https://watch.example.test/popup.html');
+    const size = page.getByLabel('Subtitle Size', { exact: true });
+    await size.waitFor();
+    assert.equal(await size.inputValue(), '34');
+    await page.getByLabel('Save appearance for this website').check();
+    await page.waitForFunction(() => window.saved.subtitleAppearanceSites['watch.example.test']);
+    const secondaryGroup = page.locator('[data-secondary-appearance="true"]');
+    const secondarySize = page.getByLabel('Second subtitle size', { exact: true });
+    assert.equal(await secondaryGroup.isVisible(), true);
+    assert.equal(await secondarySize.inputValue(), '26');
+    await secondarySize.fill('30');
+    await page.waitForFunction(() => window.saved.subtitleAppearanceSites['watch.example.test']?.secondaryAppearance?.size === 30);
+    assert.equal(await page.evaluate(() => window.saved.subtitleAppearance.secondaryAppearance.size), 26);
+    await page.getByLabel('Subtitle left offset', { exact: true }).fill('24');
+    await page.getByLabel('Subtitle right offset', { exact: true }).fill('36');
+    await page.waitForFunction(() => window.saved.subtitleAppearanceSites['watch.example.test']?.leftOffset === 24 && window.saved.subtitleAppearanceSites['watch.example.test']?.rightOffset === 36);
+    assert.notEqual(await page.evaluate(() => window.saved.subtitleAppearance.leftOffset), 24);
+    assert.notEqual(await page.evaluate(() => window.saved.subtitleAppearance.rightOffset), 36);
+    await size.evaluate(el => { el.value = '50'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.waitForFunction(() => window.saved.subtitleAppearanceSites['watch.example.test']?.size === 50);
+    assert.equal(await page.evaluate(() => window.saved.subtitleAppearance.size), 34);
+    assert.equal(await page.evaluate(() => window.saved.subtitleAppearanceSites['other.example.test'].size), 48);
+    await page.getByRole('button', { name: 'Reset', exact: true }).click();
+    await page.waitForFunction(() => window.saved.subtitleAppearanceSites['watch.example.test']?.size === 34);
+    assert.equal(await page.evaluate(() => window.saved.subtitleAppearanceSites['watch.example.test'].secondaryAppearance.size), 24);
+    assert.equal(await secondaryGroup.isVisible(), false, 'reset hides secondary controls when dual subtitles are off');
+    assert.equal(await page.evaluate(() => window.saved.subtitleAppearanceSites['other.example.test'].size), 48);
+    assert.equal(await page.evaluate(() => window.saved.subtitleAppearanceSites['other.example.test'].secondaryAppearance.size), 32);
+    await page.getByLabel('Save appearance for this website').uncheck();
+    await size.evaluate(el => { el.value = '40'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.waitForFunction(() => window.saved.subtitleAppearance.size === 40);
+    assert.equal(await page.evaluate(() => Object.hasOwn(window.saved.subtitleAppearanceSites, 'watch.example.test')), false);
+    assert.equal(await page.evaluate(() => window.saved.subtitleAppearanceSites['other.example.test'].size), 48);
+  } finally { await browser.close(); }
+});
+
+test('content scripts apply the matching site appearance profile and fall back to global values', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.route('https://*.example.test/**', route => route.fulfill({ contentType: 'text/html', body: '<video style="width:640px;height:360px"></video>' }));
+    await page.addInitScript(() => {
+      window.browser = { storage: {
+        local: { get: async () => ({ subtitleAppearance: { size: 30 }, subtitleAppearanceSites: { 'watch.example.test': { size: 46 } } }) },
+        onChanged: { addListener(fn) { window.storageChanged = fn; } }
+      }, runtime: { onMessage: { addListener() {} } } };
+    });
+    async function inject(expectedSize) {
+      for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+      await page.waitForFunction(size => document.querySelector('video')?.__subplayerState?.caption.style.fontSize === `${size}px`, expectedSize);
+    }
+    await page.goto('https://watch.example.test/'); await inject(46);
+    assert.equal(await page.locator('.caption').evaluate(el => el.style.fontSize), '46px');
+    await page.goto('https://other.example.test/'); await inject(30);
+    assert.equal(await page.locator('.caption').evaluate(el => el.style.fontSize), '30px');
+    await page.evaluate(() => storageChanged({ subtitleAppearanceSites: { newValue: { 'other.example.test': { size: 52 } } } }, 'local'));
+    assert.equal(await page.locator('.caption').evaluate(el => el.style.fontSize), '52px');
   } finally { await browser.close(); }
 });

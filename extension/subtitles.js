@@ -24,10 +24,53 @@
       if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) continue;
       const body = [];
       while (i + 1 < lines.length && lines[i + 1].trim()) body.push(lines[++i].trim());
-      const value = body.join(' ').replace(/<\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}>/g, '').replace(/<\/?(?:i|b|u|c(?:\.[^ >]+)?|v(?: [^>]*)?)>/gi, '').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').trim();
+      const value = body.join('\n').replace(/<br\s*\/?>/gi, '\n').replace(/<\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}>/g, '').replace(/<\/?(?:i|b|u|c(?:\.[^ >]+)?|v(?: [^>]*)?)>/gi, '').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').trim();
       if (value && cues.length < 20000) cues.push({ start: start, end: end, text: value.slice(0, 10000) });
     }
     return cues.sort(function (a, b) { return a.start - b.start || a.end - b.end; });
+  }
+
+  function parseYoutube(text) {
+    const source = String(text || '');
+    if (!source.trim() || source.length > 2 * 1024 * 1024) return [];
+    let entries;
+    try {
+      if (source.trim().startsWith('{')) {
+        const data = JSON.parse(source);
+        if (!Array.isArray(data.events)) return [];
+        entries = data.events.slice(0, 20000).map(function (event) {
+          return { start: event.tStartMs, duration: event.dDurationMs, scale: 1000, window: event.wWinId,
+            text: Array.isArray(event.segs) ? event.segs.map(function (segment) { return typeof segment.utf8 === 'string' ? segment.utf8 : ''; }).join('') : '' };
+        });
+      } else {
+        if (!root.DOMParser) return [];
+        const document = new root.DOMParser().parseFromString(source, 'text/xml');
+        if (document.querySelector('parsererror')) return [];
+        entries = Array.from(document.querySelectorAll('text,p')).slice(0, 20000).map(function (node) {
+          const legacy = node.localName === 'text';
+          return { start: node.getAttribute(legacy ? 'start' : 't'), duration: node.getAttribute(legacy ? 'dur' : 'd'),
+            scale: legacy ? 1 : 1000, window: node.getAttribute('w') || undefined, text: node.textContent };
+        });
+      }
+    } catch (_) { return []; }
+    const cues = [], windows = new Map();
+    entries.filter(function (entry) {
+      return entry.start !== null && entry.start !== undefined && entry.start !== '' && Number.isFinite(Number(entry.start)) && Number(entry.start) >= 0 && String(entry.text || '').trim();
+    }).sort(function (a, b) { return Number(a.start) / a.scale - Number(b.start) / b.scale; }).forEach(function (entry) {
+      const start = Number(entry.start) / entry.scale;
+      const missingDuration = entry.duration === null || entry.duration === undefined || entry.duration === '';
+      const duration = missingDuration ? NaN : Number(entry.duration) / entry.scale;
+      if (!missingDuration && (!Number.isFinite(duration) || duration <= 0)) return;
+      const previous = windows.get(entry.window);
+      const cue = { start: start, end: missingDuration ? Infinity : start + duration, text: String(entry.text).trim().slice(0, 10000) };
+      if (previous && start > previous.start && previous.end > start) {
+        previous.end = start;
+        previous.estimated = true; cue.estimated = true;
+      }
+      windows.set(entry.window, cue);
+      cues.push(cue);
+    });
+    return cues.filter(function (cue) { return Number.isFinite(cue.end) && cue.end > cue.start; });
   }
 
   const indexes = new WeakMap();
@@ -60,5 +103,109 @@
     return active;
   }
 
-  root.SubplayerSubtitles = { parse: parse, activeAt: activeAt };
+  function sentences(cues) {
+    const ordered = cues.filter(function (cue) {
+      return Number.isFinite(cue.start) && Number.isFinite(cue.end) && cue.end > cue.start && String(cue.text || '').trim();
+    }).map(function (cue) {
+      return { start: cue.start, end: cue.end, text: String(cue.text).replace(/\s+/g, ' ').trim(), estimated: !!cue.estimated };
+    }).sort(function (a, b) { return a.start - b.start || a.end - b.end; });
+    const unique = [];
+    ordered.forEach(function (cue, index) {
+      const previous = ordered[index - 1], tail = unique[unique.length - 1];
+      if (previous && previous.text === cue.text && (cue.start < previous.end || previous.estimated && cue.estimated && cue.start === previous.end)) {
+        tail.end = Math.max(tail.end, cue.end); tail.estimated = tail.estimated || cue.estimated;
+        return;
+      }
+      if (previous && cue.start - previous.end < 1.5 && previous.text !== cue.text) {
+        const before = previous.text.split(' '), after = cue.text.split(' ');
+        const normalized = function (word) { return word.replace(/[.!?…。！？]+["'”’)}\]]*$/, ''); };
+        const tokens = before.map(normalized), next = after.map(normalized);
+        const minimum = before.length === 1 && after.length > 1 &&
+          (cue.start < previous.end || previous.estimated && cue.estimated) ? 1 : 2;
+        let shared = Math.min(tokens.length, next.length);
+        while (shared >= minimum && !next.slice(0, shared).every(function (word, at) { return word === tokens[tokens.length - shared + at]; })) shared -= 1;
+        if (shared >= minimum && (cue.start < previous.end || previous.estimated && cue.estimated ||
+            !/[.!?…。！？]["'”’)}\]]*$/.test(previous.text))) {
+          const last = before[before.length - 1], updated = after[shared - 1];
+          if (updated.length > last.length && updated.startsWith(last)) tail.text = tail.text.slice(0, -last.length) + updated;
+          const removed = after.slice(0, shared).join(' ').length;
+          const remaining = after.slice(shared).join(' ');
+          if (!remaining) { tail.end = Math.max(tail.end, cue.end); tail.estimated = true; return; }
+          if (cue.end <= tail.end) { tail.text += ' ' + remaining; tail.estimated = true; return; }
+          const transition = Math.max(tail.end, cue.start + (removed + 1) / cue.text.length * (cue.end - cue.start));
+          tail.end = transition; tail.estimated = true;
+          cue = { start: transition, end: cue.end, text: remaining, estimated: true };
+        }
+      }
+      unique.push({ start: cue.start, end: cue.end, text: cue.text, estimated: cue.estimated });
+    });
+    const result = [];
+    let batch = [], batchEnd = -Infinity;
+    function flush() {
+      if (!batch.length) return;
+      let text = '';
+      const pieces = batch.map(function (cue) {
+        if (text) text += ' ';
+        const from = text.length;
+        text += cue.text;
+        return { from: from, to: text.length, cue: cue };
+      });
+      let pieceIndex = 0;
+      function add(from, to) {
+        const selected = text.slice(from, to).trim();
+        if (!selected) return;
+        while (pieces[pieceIndex].to <= from) pieceIndex += 1;
+        const covered = [];
+        for (let index = pieceIndex; index < pieces.length && pieces[index].from < to; index += 1) covered.push(pieces[index]);
+        const first = covered[0], last = covered[covered.length - 1];
+        const start = first.cue.start + Math.max(0, from - first.from) / first.cue.text.length * (first.cue.end - first.cue.start);
+        const end = Math.max.apply(null, covered.map(function (piece) {
+          const fraction = Math.min(piece.to, to) - piece.from;
+          return piece.cue.start + fraction / piece.cue.text.length * (piece.cue.end - piece.cue.start);
+        }));
+        const sentence = { start: start, end: end, text: selected, estimated: from > first.from || to < last.to || covered.some(function (piece) { return piece.cue.estimated; }) };
+        while (result.length && sentence.start < result[result.length - 1].end - .000001) {
+          const previous = result.pop();
+          sentence.start = Math.min(previous.start, sentence.start);
+          sentence.end = Math.max(previous.end, sentence.end);
+          sentence.text = previous.text + ' ' + sentence.text;
+          sentence.estimated = previous.estimated || sentence.estimated;
+        }
+        result.push(sentence);
+      }
+      let from = 0;
+      const punctuation = /[.!?…。！？]+["'”’)}\]]*/g;
+      let match;
+      while ((match = punctuation.exec(text))) {
+        const after = match.index + match[0].length;
+        if (after < text.length && !/\s/.test(text[after]) && !/[。！？]/.test(match[0])) continue;
+        if (match[0][0] === '.') {
+          const prefix = text.slice(Math.max(0, match.index - 128), match.index + 1);
+          if (/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e)|\b[A-Z]|\b(?:[A-Za-z]\.)+[A-Za-z])\.$/i.test(prefix) && after < text.length) continue;
+        }
+        let to = after;
+        while (to < text.length && /\s/.test(text[to])) to += 1;
+        add(from, to); from = to;
+      }
+      if (from < text.length) {
+        let fragment = from, fragmentStart = pieces.find(function (piece) { return piece.to > from; }).cue.start;
+        pieces.forEach(function (piece) {
+          if (piece.to <= fragment) return;
+          if (piece.from > fragment && piece.cue.end - fragmentStart > 10) {
+            add(fragment, piece.from); fragment = piece.from; fragmentStart = piece.cue.start;
+          }
+        });
+        add(fragment, text.length);
+      }
+      batch = []; batchEnd = -Infinity;
+    }
+    unique.forEach(function (cue) {
+      if (batch.length && cue.start - batchEnd >= 1.5) flush();
+      batch.push(cue); batchEnd = Math.max(batchEnd, cue.end);
+    });
+    flush();
+    return result;
+  }
+
+  root.SubplayerSubtitles = { parse: parse, parseYoutube: parseYoutube, activeAt: activeAt, sentences: sentences };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

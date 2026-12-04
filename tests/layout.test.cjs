@@ -70,6 +70,70 @@ test('native controls reserve bottom space but unrelated player controls do not'
   } finally { await browser.close(); }
 });
 
+test('captions live in the player and scroll with document and nested content', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 850 } });
+    await page.setContent('<style>body{margin:0;height:2200px}.scroller{margin-top:250px;width:900px;height:520px;overflow:auto}.spacer{height:120px}.screen-player{width:800px;height:400px;border:5px solid #222;padding:10px;transform:scale(.9);transform-origin:top left;overflow:hidden}video{display:block;width:760px;height:360px}</style><div class="scroller"><div class="spacer"></div><section class="screen-player"><video></video></section><div style="height:1000px"></div></div>');
+    await inject(page);
+    assert.equal(await page.evaluate(() => document.querySelector('.screen-player').contains(document.querySelector('video').__subplayerState.host)), true, 'caption DOM belongs to the player');
+    const geometry = () => page.evaluate(() => {
+      const s = document.querySelector('video').__subplayerState;
+      const v = s.video.getBoundingClientRect(), r = s.root.getBoundingClientRect();
+      return { videoY: v.y, rootY: r.y, videoX: v.x, rootX: r.x, videoWidth: v.width, rootWidth: r.width, style: s.root.getAttribute('style') };
+    });
+    const before = await geometry();
+    assert.ok(Math.abs(before.videoY - before.rootY) < 1);
+    assert.ok(Math.abs(before.videoX - before.rootX) < 1);
+    assert.ok(Math.abs(before.videoWidth - before.rootWidth) < 1);
+    await page.evaluate(() => window.scrollTo(0, 100));
+    await page.waitForFunction(() => window.scrollY === 100);
+    const documentScroll = await geometry();
+    assert.ok(Math.abs(documentScroll.rootY - before.rootY + 100) < 1);
+    assert.equal(documentScroll.style, before.style, 'document scrolling must not rewrite caption coordinates');
+    await page.locator('.scroller').evaluate(el => { el.scrollTop = 60; });
+    await page.waitForFunction(() => document.querySelector('.scroller').scrollTop === 60);
+    const nestedScroll = await geometry();
+    assert.ok(Math.abs(nestedScroll.rootY - documentScroll.rootY + 60) < 1);
+    assert.equal(nestedScroll.style, before.style, 'nested scrolling must not rewrite caption coordinates');
+    await page.getByRole('button', { name: 'Okay,', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Dictionary', exact: true });
+    await dialog.waitFor();
+    const box = await dialog.boundingBox();
+    assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= 1000 && box.y + box.height <= 850, 'transformed/clipped player must not clip the viewport dictionary');
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('video').evaluate(el => el.remove());
+    await page.locator('.caption').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.screen-player').evaluate(el => el.style.position), '', 'owned parent positioning is restored on cleanup');
+  } finally { await browser.close(); }
+});
+
+test('caption mounting follows nested player scrolling and fullscreen wrappers', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 850 } });
+    await page.setContent('<style>body{margin:0}.video-js{width:800px;height:500px}.scroll{height:450px;overflow:auto}.inner{width:780px;height:800px}video{display:block;width:760px;height:360px;margin-top:60px}</style><div class="video-js"><div class="scroll"><div class="inner"><video></video></div></div></div>');
+    await inject(page);
+    assert.equal(await page.evaluate(() => document.querySelector('video').__subplayerState.host.parentNode === document.querySelector('.inner')), true);
+    const before = await page.locator('.root').boundingBox();
+    await page.locator('.scroll').evaluate(el => { el.scrollTop = 40; });
+    await page.waitForFunction(() => document.querySelector('.scroll').scrollTop === 40);
+    const after = await page.locator('.root').boundingBox();
+    assert.ok(Math.abs(after.y - before.y + 40) < 1);
+    await page.locator('.scroll').evaluate(el => { el.style.overflow = 'visible'; });
+    await page.waitForFunction(() => document.querySelector('video').__subplayerState.host.parentNode === document.querySelector('.video-js'));
+    await page.locator('.inner').evaluate(el => el.requestFullscreen());
+    await page.waitForFunction(() => document.fullscreenElement === document.querySelector('.inner') && document.fullscreenElement.contains(document.querySelector('video').__subplayerState.host));
+    assert.equal(await page.evaluate(() => document.fullscreenElement.contains(document.querySelector('video').__subplayerState.host)), true);
+    await page.getByRole('button', { name: 'Okay,', exact: true }).click();
+    const box = await page.getByRole('dialog', { name: 'Dictionary' }).boundingBox();
+    assert.ok(box.y >= 0 && box.x >= 0 && box.x + box.width <= 1000 && box.y + box.height <= 850);
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.evaluate(() => document.exitFullscreen());
+    await page.waitForFunction(() => !document.fullscreenElement && document.querySelector('video').__subplayerState.host.parentNode === document.querySelector('.video-js'));
+  } finally { await browser.close(); }
+});
+
 test('YouTube hover lookup does not chase fading player controls or repeatedly pause', async () => {
   const browser = await launch();
   try {

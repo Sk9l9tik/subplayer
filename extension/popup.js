@@ -3,11 +3,25 @@
 (() => {
   const api = window.SubplayerAppearance;
   const KEY = "subtitleAppearance";
+  const SITES_KEY = "subtitleAppearanceSites";
+  const LANGUAGE_KEY = "settingsLanguage";
+  let hostname = "";
+  let siteProfiles = {};
+  let language = "en";
+  const siteScope = document.getElementById("site-appearance");
+  const siteLabel = document.getElementById("appearance-site");
+  const translations = {
+    "Automatic (site subtitles)": "Автоматически (субтитры сайта)",
+    "Could not save language": "Не удалось сохранить язык", "Enter a valid value.": "Введите допустимое значение.", "Value is outside the supported range.": "Значение вне допустимого диапазона.", "Subtitle Font Family must be 120 characters or fewer.": "Название шрифта должно содержать не более 120 символов.", "Unavailable on this page. Open a regular webpage and try again.": "Недоступно на этой странице. Откройте обычную веб-страницу и попробуйте снова.", "No active tab is available.": "Нет активной вкладки.", "No video player responded.": "Видеоплеер не ответил.",
+    "Language": "Язык", "Settings language": "Язык настроек", "Save appearance for this website": "Сохранять оформление для этого сайта", "Site-specific appearance enabled": "Индивидуальное оформление включено", "Using global appearance": "Используется общее оформление", "No website available; site-specific appearance is unavailable.": "Сайт недоступен; индивидуальное оформление недоступно.", "APPEARANCE": "ВНЕШНИЙ ВИД", "LIVE PREVIEW": "ПРЕДПРОСМОТР", "SAMPLE CAPTION": "ПРИМЕР СУБТИТРОВ", "Changes update as you edit": "Изменения применяются сразу", "Player actions": "Действия плеера", "Toggle subtitles": "Включить/выключить субтитры", "Player controls": "Настройки плеера", "MAKE IT YOURS": "НАСТРОЙТЕ ПОД СЕБЯ", "Appearance": "Внешний вид", "Reset": "Сбросить", "Second subtitles appear only when the site exposes that language. No automatic translation.": "Вторые субтитры доступны, только если сайт предоставляет этот язык. Автоматического перевода нет.",
+    "Languages": "Языки", "Styling and Hover": "Стиль и наведение", "Layout": "Расположение", "Typography": "Типографика", "Second subtitle appearance": "Внешний вид вторых субтитров", "Second subtitle color": "Цвет вторых субтитров", "Second subtitle outline color": "Цвет обводки вторых субтитров", "Second subtitle outline thickness": "Толщина обводки вторых субтитров", "Second subtitle shadow color": "Цвет тени вторых субтитров", "Second subtitle shadow thickness": "Толщина тени вторых субтитров", "Second subtitle background color": "Цвет фона вторых субтитров", "Second subtitle background opacity": "Непрозрачность фона вторых субтитров", "Second subtitle blur": "Размытие вторых субтитров", "Second subtitle text alignment": "Выравнивание вторых субтитров", "Second subtitle size": "Размер вторых субтитров", "Second subtitle font thickness": "Толщина шрифта вторых субтитров", "Second subtitle font family": "Шрифт вторых субтитров", "Second subtitle line height": "Высота строки вторых субтитров", "Second subtitle letter spacing": "Межбуквенный интервал вторых субтитров", "Second subtitle italic": "Курсив вторых субтитров", "Second subtitle language": "Второй язык субтитров", "Off": "Выкл.", "Russian": "Русский", "English": "Английский", "Spanish": "Испанский", "French": "Французский", "German": "Немецкий", "Italian": "Итальянский", "Portuguese": "Португальский", "Japanese": "Японский", "Korean": "Корейский", "Chinese": "Китайский", "Ukrainian": "Украинский", "Arabic": "Арабский", "Turkish": "Турецкий", "Polish": "Польский", "Subtitle Color": "Цвет субтитров", "Subtitle Outline Color": "Цвет обводки субтитров", "Subtitle Outline Thickness": "Толщина обводки субтитров", "Subtitle Shadow Color": "Цвет тени субтитров", "Subtitle Shadow Thickness": "Толщина тени субтитров", "Subtitle Background Color": "Цвет фона субтитров", "Subtitle Background Opacity": "Непрозрачность фона субтитров", "Subtitle blur": "Размытие субтитров", "Subtitle Alignment": "Расположение субтитров", "Bottom": "Снизу", "Top": "Сверху", "Subtitle Text Alignment": "Выравнивание текста субтитров", "Left": "Слева", "Center": "По центру", "Right": "Справа", "Subtitle position offset from bottom": "Смещение от нижнего края", "Subtitle position offset from top": "Смещение от верхнего края", "Subtitle left offset": "Смещение слева", "Subtitle right offset": "Смещение справа", "Subtitles Width (%)": "Ширина субтитров (%)", "Subtitle Size": "Размер субтитров", "Subtitle Font Thickness": "Толщина шрифта субтитров", "Subtitle Font Family": "Шрифт субтитров", "Line height": "Высота строки", "Letter spacing": "Межбуквенный интервал", "Italic": "Курсив", "Appearance saved": "Внешний вид сохранён", "Saving…": "Сохранение…", "Saving defaults…": "Сохранение настроек по умолчанию…", "Default appearance saved": "Настройки внешнего вида сброшены", "Appearance controls are unavailable.": "Настройки внешнего вида недоступны.", "Could not save appearance": "Не удалось сохранить внешний вид", "Could not save defaults": "Не удалось сохранить настройки", "Could not load saved appearance": "Не удалось загрузить настройки", "Connecting to this tab…": "Подключение к этой вкладке…", "Sent to the current tab": "Отправлено в текущую вкладку", "Unavailable on this page. Open a regular webpage and try again.": "Недоступно на этой странице. Откройте обычную веб-страницу и попробуйте снова.", "No active tab is available.": "Нет активной вкладки.", "No video player responded.": "Видеоплеер не ответил."
+  };
+  const t = text => language === "ru" ? translations[text] || text : text;
   const controls = document.getElementById("controls");
   const preview = document.querySelector(".preview");
   const status = document.getElementById("status");
   const definitions = [
-    { group: "Languages", key: "secondaryLanguage", label: "Second subtitle language", type: "select", options: [["off", "Off"], ["ru", "Russian"], ["en", "English"], ["es", "Spanish"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["pt", "Portuguese"], ["ja", "Japanese"], ["ko", "Korean"], ["zh", "Chinese"], ["uk", "Ukrainian"], ["ar", "Arabic"], ["tr", "Turkish"], ["pl", "Polish"]] },
+    { group: "Languages", key: "secondaryLanguage", label: "Second subtitle language", type: "select", options: [["off", "Off"], ["auto", "Automatic (site subtitles)"], ["ru", "Russian"], ["en", "English"], ["es", "Spanish"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["pt", "Portuguese"], ["ja", "Japanese"], ["ko", "Korean"], ["zh", "Chinese"], ["uk", "Ukrainian"], ["ar", "Arabic"], ["tr", "Turkish"], ["pl", "Polish"]] },
     { group: "Styling and Hover", key: "color", label: "Subtitle Color", type: "color" },
     { group: "Styling and Hover", key: "outlineColor", label: "Subtitle Outline Color", type: "color" },
     { group: "Styling and Hover", key: "outlineWidth", label: "Subtitle Outline Thickness", type: "range", min: 0, max: 5, step: 0.1 },
@@ -20,49 +34,135 @@
     { group: "Layout", key: "textAlignment", label: "Subtitle Text Alignment", type: "select", options: [["left", "Left"], ["center", "Center"], ["right", "Right"]] },
     { group: "Layout", key: "bottomOffset", label: "Subtitle position offset from bottom", type: "range", min: 0, max: 500, step: 1 },
     { group: "Layout", key: "topOffset", label: "Subtitle position offset from top", type: "range", min: 0, max: 500, step: 1 },
+    { group: "Layout", key: "leftOffset", label: "Subtitle left offset", type: "range", min: 0, max: 500, step: 1 },
+    { group: "Layout", key: "rightOffset", label: "Subtitle right offset", type: "range", min: 0, max: 500, step: 1 },
     { group: "Layout", key: "width", label: "Subtitles Width (%)", type: "range", min: 10, max: 100, step: 1 },
     { group: "Typography", key: "size", label: "Subtitle Size", type: "range", min: 8, max: 96, step: 1 },
     { group: "Typography", key: "weight", label: "Subtitle Font Thickness", type: "range", min: 100, max: 900, step: 100 },
     { group: "Typography", key: "fontFamily", label: "Subtitle Font Family", type: "text", maxLength: 120 },
     { group: "Typography", key: "lineHeight", label: "Line height", type: "range", min: 1, max: 3, step: 0.05 },
     { group: "Typography", key: "letterSpacing", label: "Letter spacing", type: "range", min: -2, max: 10, step: 0.1 },
-    { group: "Typography", key: "italic", label: "Italic", type: "checkbox" }
+    { group: "Typography", key: "italic", label: "Italic", type: "checkbox" },
+    { group: "Second subtitle appearance", key: "secondaryAppearance.color", label: "Second subtitle color", type: "color", requiresDual: true },
+    { group: "Second subtitle appearance", key: "secondaryAppearance.outlineColor", label: "Second subtitle outline color", type: "color", requiresDual: true },
+    { group: "Second subtitle appearance", key: "secondaryAppearance.outlineWidth", label: "Second subtitle outline thickness", type: "range", min: 0, max: 5, step: 0.1, requiresDual: true },
+    { group: "Second subtitle appearance", key: "secondaryAppearance.shadowColor", label: "Second subtitle shadow color", type: "color", requiresDual: true },
+    { group: "Second subtitle appearance", key: "secondaryAppearance.shadowWidth", label: "Second subtitle shadow thickness", type: "range", min: 0, max: 10, step: 0.1, requiresDual: true },
+    { group: "Second subtitle appearance", key: "secondaryAppearance.backgroundColor", label: "Second subtitle background color", type: "color", requiresDual: true },
+    { group: "Second subtitle appearance", key: "secondaryAppearance.backgroundOpacity", label: "Second subtitle background opacity", type: "range", min: 0, max: 1, step: 0.01, requiresDual: true },
+    { group: "Second subtitle appearance", key: "secondaryAppearance.blur", label: "Second subtitle blur", type: "checkbox", requiresDual: true },
+    { group: "Second subtitle appearance", key: "secondaryAppearance.textAlignment", label: "Second subtitle text alignment", type: "select", options: [["left", "Left"], ["center", "Center"], ["right", "Right"]], requiresDual: true },
+    { group: "Second subtitle appearance", key: "secondaryAppearance.size", label: "Second subtitle size", type: "range", min: 8, max: 96, step: 1, requiresDual: true },
+    { group: "Second subtitle appearance", key: "secondaryAppearance.weight", label: "Second subtitle font thickness", type: "range", min: 100, max: 900, step: 100, requiresDual: true },
+    { group: "Second subtitle appearance", key: "secondaryAppearance.fontFamily", label: "Second subtitle font family", type: "text", maxLength: 120, requiresDual: true },
+    { group: "Second subtitle appearance", key: "secondaryAppearance.lineHeight", label: "Second subtitle line height", type: "range", min: 1, max: 3, step: 0.05, requiresDual: true },
+    { group: "Second subtitle appearance", key: "secondaryAppearance.letterSpacing", label: "Second subtitle letter spacing", type: "range", min: -2, max: 10, step: 0.1, requiresDual: true },
+    { group: "Second subtitle appearance", key: "secondaryAppearance.italic", label: "Second subtitle italic", type: "checkbox", requiresDual: true }
   ];
   const fields = new Map();
   let settings;
+  let globalSettings;
   let operation = 0;
   let initialized = false;
 
-  function report(message) { status.textContent = message; }
-  function setEnabled(enabled) { controls.querySelectorAll("input,select,button").forEach(element => { element.disabled = !enabled; }); document.getElementById("reset").disabled = !enabled; }
+  function report(message, params = []) { status.textContent = [t(message), ...params].join(""); }
+  function translateStatic() {
+    document.documentElement.lang = language;
+    document.title = "Subplayer — " + t("Appearance");
+    document.querySelector(".language-label").firstChild.textContent = t("Language") + " ";
+    document.getElementById("settings-language").setAttribute("aria-label", t("Settings language"));
+    document.querySelector(".live").lastChild.textContent = " " + t("APPEARANCE");
+    const eyebrow = document.querySelector(".preview-card .eyebrow");
+    eyebrow.firstChild.textContent = t("LIVE PREVIEW") + " ";
+    eyebrow.lastChild.textContent = " " + t("SAMPLE CAPTION");
+    document.querySelector(".quick-actions").setAttribute("aria-label", t("Player actions"));
+    for (const [id, text] of [["toggle-subtitles", "Toggle subtitles"], ["player-controls", "Player controls"]]) {
+      document.getElementById(id).lastChild.textContent = t(text);
+    }
+    for (const [selector, text] of [[".preview-note", "Changes update as you edit"], [".section-heading .eyebrow", "MAKE IT YOURS"], ["h1", "Appearance"], ["#reset", "Reset"], [".appearance > .preview-note", "Second subtitles appear only when the site exposes that language. No automatic translation."]]) document.querySelector(selector).textContent = t(text);
+    for (const title of controls.querySelectorAll(".group-title")) title.textContent = t(title.dataset.translation);
+    for (const field of fields.values()) {
+      field.label.textContent = t(field.definition.label);
+      if (field.valueInput) field.valueInput.setAttribute("aria-label", t(field.definition.label) + (language === "ru" ? " — значение" : " value"));
+      if (field.definition.options) field.definition.options.forEach(([, title], index) => { field.input.options[index].textContent = t(title); });
+    }
+    document.querySelector(".preview").setAttribute("aria-label", language === "ru" ? "Предпросмотр субтитров" : "Live subtitle preview");
+    siteScope.setAttribute("aria-label", t("Save appearance for this website"));
+    siteLabel.textContent = hostname ? `${t(siteScope.checked ? "Site-specific appearance enabled" : "Using global appearance")}: ${hostname}` : t("No website available; site-specific appearance is unavailable.");
+  }
+  function setEnabled(enabled) {
+    controls.querySelectorAll("input,select,button").forEach(element => { element.disabled = !enabled; });
+    siteScope.disabled = !enabled || !hostname;
+    document.getElementById("reset").disabled = !enabled;
+  }
+  function selectedAppearance() { return siteScope.checked && hostname ? siteProfiles[hostname] || globalSettings : globalSettings; }
+  function settingValue(source, key) { return key.startsWith("secondaryAppearance.") ? source.secondaryAppearance[key.split(".")[1]] : source[key]; }
+  function withSetting(source, key, value) {
+    if (!key.startsWith("secondaryAppearance.")) return { ...source, [key]: value };
+    const property = key.split(".")[1];
+    return { ...source, secondaryAppearance: { ...source.secondaryAppearance, [property]: value } };
+  }
+  function updateSecondaryControls() {
+    const section = controls.querySelector('[data-secondary-appearance="true"]');
+    if (section) section.hidden = settings.secondaryLanguage === "off";
+  }
+  function saveAppearance() {
+    if (siteScope.checked && hostname) {
+      siteProfiles = { ...siteProfiles, [hostname]: settings };
+      return browser.storage.local.set({ [SITES_KEY]: siteProfiles });
+    }
+    globalSettings = settings;
+    return browser.storage.local.set({ [KEY]: settings });
+  }
   function controlFor(definition, value) {
     const row = document.createElement("div"); row.className = "field" + (definition.type === "checkbox" ? " toggle" : "");
-    const label = document.createElement("label"); label.htmlFor = "appearance-" + definition.key; label.textContent = definition.label;
+    const label = document.createElement("label"); label.htmlFor = "appearance-" + definition.key; label.textContent = t(definition.label);
     const wrap = document.createElement("div"); wrap.className = "field-control";
     const input = document.createElement(definition.type === "select" ? "select" : "input");
     input.id = label.htmlFor;
-    if (definition.type === "select") definition.options.forEach(([key, title]) => { const option = document.createElement("option"); option.value = key; option.textContent = title; input.append(option); });
+    if (definition.type === "select") definition.options.forEach(([key, title]) => { const option = document.createElement("option"); option.value = key; option.textContent = t(title); input.append(option); });
     else input.type = definition.type;
-    if (definition.type === "range") { input.min = definition.min; input.max = definition.max; input.step = definition.step; const output = document.createElement("output"); output.htmlFor = input.id; wrap.append(input, output); fields.set(definition.key, { input, output, definition }); }
-    else { if (definition.maxLength) input.maxLength = definition.maxLength; wrap.append(input); fields.set(definition.key, { input, definition }); }
+    if (definition.type === "range") { input.min = definition.min; input.max = definition.max; input.step = definition.step; const valueInput = document.createElement("input"); valueInput.type = "number"; valueInput.id = input.id + "-value"; valueInput.min = definition.min; valueInput.max = definition.max; valueInput.step = definition.step; valueInput.setAttribute("aria-label", language === "ru" ? t(definition.label) + " — значение" : definition.label + " value"); wrap.append(input, valueInput); fields.set(definition.key, { input, valueInput, definition, label }); }
+    else { if (definition.maxLength) input.maxLength = definition.maxLength; wrap.append(input); fields.set(definition.key, { input, definition, label }); }
     row.append(label, wrap); return row;
   }
   function render() {
     let group, groupName;
     for (const definition of definitions) {
-      if (definition.group !== groupName) { groupName = definition.group; group = document.createElement("section"); group.className = "group"; const title = document.createElement("h2"); title.className = "group-title"; title.textContent = groupName; group.append(title); controls.append(group); }
-      group.append(controlFor(definition, settings[definition.key]));
+      if (definition.group !== groupName) { groupName = definition.group; group = document.createElement("section"); group.className = "group"; if (definition.requiresDual) group.dataset.secondaryAppearance = "true"; const title = document.createElement("h2"); title.className = "group-title"; title.dataset.translation = groupName; title.textContent = t(groupName); group.append(title); controls.append(group); }
+      group.append(controlFor(definition, settingValue(settings, definition.key)));
     }
+    updateSecondaryControls();
   }
   function display() {
     for (const [key, field] of fields) {
-      const value = settings[key];
+      const value = settingValue(settings, key);
       if (field.definition.type === "checkbox") field.input.checked = value;
       else field.input.value = value;
-      if (field.output) field.output.value = String(value);
+      if (field.valueInput && document.activeElement !== field.valueInput) field.valueInput.value = String(value);
     }
     api.apply(preview, settings);
     preview.style.width = settings.width + "%";
+    const stageWidth = preview.parentElement ? preview.parentElement.clientWidth : 0;
+    const hasHorizontalInsets = settings.leftOffset || settings.rightOffset;
+    const leftInset = hasHorizontalInsets ? Math.min(settings.leftOffset * 0.25, stageWidth) : 0;
+    const rightInset = hasHorizontalInsets ? Math.min(settings.rightOffset * 0.25, Math.max(0, stageWidth - leftInset)) : 0;
+    if (hasHorizontalInsets) {
+      const available = Math.max(0, stageWidth - leftInset - rightInset);
+      const renderedWidth = available * settings.width / 100;
+      const extra = (available - renderedWidth) / 2;
+      preview.style.width = renderedWidth + "px";
+      preview.style.marginLeft = leftInset + extra + "px";
+      preview.style.marginRight = rightInset + extra + "px";
+      preview.style.maxWidth = "";
+      preview.style.justifySelf = "start";
+    } else {
+      preview.style.width = settings.width + "%";
+      preview.style.marginLeft = "";
+      preview.style.marginRight = "";
+      preview.style.maxWidth = "";
+      preview.style.justifySelf = "";
+    }
     preview.style.filter = "blur(var(--subtitle-blur, 0px))";
     const available = Math.max(0, preview.parentElement.clientHeight - preview.offsetHeight);
     const offset = Math.min(available, (settings.alignment === "top" ? settings.topOffset : settings.bottomOffset) * 0.25);
@@ -70,25 +170,27 @@
     preview.style.marginTop = settings.alignment === "top" ? offset + "px" : "0";
     preview.style.marginBottom = settings.alignment === "bottom" ? offset + "px" : "0";
   }
-  function parsed(field) {
-    const { input, definition } = field;
-    if (definition.type === "checkbox") return input.checked;
-    if (definition.type === "color" || definition.type === "select") return input.value;
-    if (definition.type === "text") return input.value;
-    if (input.value.trim() === "") return null;
-    const value = Number(input.value);
-    if (!Number.isFinite(value) || value < definition.min || value > definition.max) return null;
+  function parsed(field, source = field.input) {
+    const { definition } = field;
+    if (definition.type === "checkbox") return source.checked;
+    if (definition.type === "color" || definition.type === "select") return source.value;
+    if (definition.type === "text") return source.value;
+    if (source.value.trim() === "") return null;
+    const value = Number(source.value);
+    if (!Number.isFinite(value) || value < definition.min || value > definition.max || (source === field.valueInput && Math.abs((value - definition.min) / definition.step - Math.round((value - definition.min) / definition.step)) > 1e-7)) return null;
     return value;
   }
-  function inputChanged(key) {
-    const field = fields.get(key), value = parsed(field);
-    if (value === null) { report(`${field.definition.label}: enter a valid value.`); return; }
+  function inputChanged(key, source) {
+    const field = fields.get(key), value = parsed(field, source);
+    if (value === null) { source.setAttribute("aria-invalid", "true"); report("", [t(field.definition.label), ": ", t("Enter a valid value.")]); return; }
+    source.removeAttribute("aria-invalid");
     if (field.definition.type === "text" && value.length > 120) { report("Subtitle Font Family must be 120 characters or fewer."); return; }
-    const candidate = api.normalize({ ...settings, [key]: value });
-    if (candidate[key] !== value) { report(`${field.definition.label}: value is outside the supported range.`); return; }
-    settings = candidate; display(); report("Saving…");
+    const candidate = api.normalize(withSetting(settings, key, value));
+    if (settingValue(candidate, key) !== value) { report("", [t(field.definition.label), ": ", t("Value is outside the supported range.")]); return; }
+    settings = candidate;
+    display(); updateSecondaryControls(); report("Saving…");
     const current = ++operation;
-    browser.storage.local.set({ [KEY]: settings }).then(() => { if (current === operation) report("Appearance saved"); }).catch(error => { if (current === operation) report(`Could not save appearance: ${error.message || error}`); });
+    saveAppearance().then(() => { if (current === operation) report("Appearance saved"); }).catch(error => { if (current === operation) report("Could not save appearance", [": ", error.message || error]); });
   }
   async function action(message, closeOnSuccess) {
     report("Connecting to this tab…");
@@ -97,24 +199,84 @@
       if (!tabs.length || tabs[0].id === undefined) throw new Error("No active tab is available.");
       const response = await browser.tabs.sendMessage(tabs[0].id, message);
       if (!response || response.ok !== true) throw new Error(response && response.error || "No video player responded.");
+      if (message.action === "toggle" && typeof response.enabled === "boolean") {
+        const button = document.getElementById("toggle-subtitles");
+        button.setAttribute("aria-pressed", String(response.enabled));
+        button.querySelector(".action-icon").textContent = response.enabled ? "◉" : "○";
+      }
       report("Sent to the current tab");
       if (closeOnSuccess) window.close();
-    } catch (error) { report(`Unavailable on this page. Open a regular webpage and try again. (${error.message || error})`); }
+    } catch (error) { report("Unavailable on this page. Open a regular webpage and try again.", [" (", t(error.message || String(error)), ")"]); }
   }
   document.getElementById("toggle-subtitles").addEventListener("click", () => action({ action: "toggle" }, false));
   document.getElementById("player-controls").addEventListener("click", () => action({ action: "settings", open: true }, true));
+  siteScope.addEventListener("change", () => {
+    if (!initialized || !hostname) return;
+    const current = ++operation;
+    if (siteScope.checked) {
+      settings = api.normalize(siteProfiles[hostname] || globalSettings);
+      siteProfiles = { ...siteProfiles, [hostname]: settings };
+    } else {
+      siteProfiles = { ...siteProfiles };
+      delete siteProfiles[hostname];
+      settings = api.normalize(globalSettings);
+    }
+    display(); updateSecondaryControls(); translateStatic(); report("Saving…");
+    browser.storage.local.set({ [SITES_KEY]: siteProfiles }).then(() => { if (current === operation) report("Appearance saved"); }).catch(error => { if (current === operation) report("Could not save appearance", [": ", error.message || error]); });
+  });
   document.getElementById("reset").addEventListener("click", () => {
     if (!initialized) return;
-    settings = api.normalize(api.defaults); display(); report("Saving defaults…");
     const current = ++operation;
-    browser.storage.local.set({ [KEY]: settings }).then(() => { if (current === operation) report("Default appearance saved"); }).catch(error => { if (current === operation) report(`Could not save defaults: ${error.message || error}`); });
+    report("Saving defaults…");
+    settings = api.normalize(api.defaults); display(); updateSecondaryControls();
+    if (siteScope.checked && hostname) {
+      siteProfiles = { ...siteProfiles, [hostname]: settings };
+      browser.storage.local.set({ [SITES_KEY]: siteProfiles }).then(() => { if (current === operation) report("Default appearance saved"); }).catch(error => { if (current === operation) report("Could not save defaults", [": ", error.message || error]); });
+    } else {
+      globalSettings = settings;
+      browser.storage.local.set({ [KEY]: settings }).then(() => { if (current === operation) report("Default appearance saved"); }).catch(error => { if (current === operation) report("Could not save defaults", [": ", error.message || error]); });
+    }
   });
-  controls.addEventListener("input", event => { const key = event.target.id.replace("appearance-", ""); if (fields.has(key)) inputChanged(key); });
-  controls.addEventListener("change", event => { const key = event.target.id.replace("appearance-", ""); if (fields.has(key) && event.target.type !== "range") inputChanged(key); });
+  function changedControl(event) {
+    const id = event.target.id.replace("appearance-", "").replace(/-value$/, "");
+    const field = fields.get(id);
+    if (!field) return;
+    const source = event.target;
+    if (source === field.valueInput || source !== field.input || field.definition.type !== "range") inputChanged(id, source);
+  }
+  controls.addEventListener("input", event => {
+    const id = event.target.id.replace("appearance-", "").replace(/-value$/, "");
+    if (fields.has(id)) inputChanged(id, event.target);
+  });
+  controls.addEventListener("focusout", event => {
+    const id = event.target.id.replace("appearance-", "").replace(/-value$/, "");
+    const field = fields.get(id);
+    if (field && event.target === field.valueInput) {
+      field.valueInput.value = String(settingValue(settings, id));
+      field.valueInput.removeAttribute("aria-invalid");
+    }
+  });
+  controls.addEventListener("change", changedControl);
+  controls.addEventListener("keydown", event => { if (event.key === "Enter" && event.target.type === "number") { event.preventDefault(); changedControl(event); } });
   if (document.fonts) document.fonts.addEventListener("loadingdone", () => { if (initialized) display(); });
   setEnabled(false);
   if (!api || !browser.storage || !browser.storage.local) { report("Appearance controls are unavailable."); return; }
-  browser.storage.local.get(KEY).then(result => {
-    settings = api.normalize(result[KEY] || api.defaults); initialized = true; render(); display(); setEnabled(true);
-  }).catch(error => { report(`Could not load saved appearance: ${error.message || error}`); });
+  const languageSelect = document.getElementById("settings-language");
+  languageSelect.disabled = true;
+  languageSelect.addEventListener("change", async () => {
+    language = languageSelect.value === "ru" ? "ru" : "en";
+    translateStatic(); report("");
+    try { await browser.storage.local.set({ [LANGUAGE_KEY]: language }); }
+    catch (error) { report("Could not save language", [": ", error.message || error]); }
+  });
+  const activeTab = browser.tabs && browser.tabs.query ? browser.tabs.query({ active: true, currentWindow: true }).catch(() => []) : Promise.resolve([]);
+  Promise.all([browser.storage.local.get([KEY, SITES_KEY, LANGUAGE_KEY]), activeTab]).then(([result, tabs]) => {
+    try { hostname = new URL(tabs[0] && tabs[0].url).hostname.toLowerCase().replace(/\.$/, ""); } catch (_) { hostname = ""; }
+    language = result[LANGUAGE_KEY] === "ru" ? "ru" : "en";
+    languageSelect.value = language; languageSelect.disabled = false;
+    globalSettings = api.normalize(result[KEY] || api.defaults);
+    siteProfiles = result[SITES_KEY] && typeof result[SITES_KEY] === "object" ? result[SITES_KEY] : {};
+    siteScope.checked = !!(hostname && Object.prototype.hasOwnProperty.call(siteProfiles, hostname));
+    settings = api.normalize(selectedAppearance()); initialized = true; render(); translateStatic(); display(); setEnabled(true);
+  }).catch(error => { report("Could not load saved appearance", [": ", error.message || error]); });
 })();
