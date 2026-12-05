@@ -1,32 +1,28 @@
 # Subplayer · EngHelper for Firefox
 
-A small, dependency-free WebExtension that turns video captions into clickable words and phrases, looks them up through your local EngHelper code, and opens an editable Anki export form.
+A small WebExtension that turns video captions into clickable words and phrases, looks them up in imported local dictionaries, optionally translates through OpenRouter, and opens an editable Anki export form. All runtime implementation is JavaScript inside the extension: no native host, EngHelper installation, Python, CMake or C++ libraries are required.
 
-## Install (Linux)
+## Install
 
-Requires Firefox 142 or newer. All extension and bridge files live in this project; EngHelper is not modified.
+Requires Firefox 142 or newer.
 
-1. For EngHelper integration, use your existing EngHelper installation and dictionaries. This machine's source directory is `~/eng-helper`, not `~/EngHelper`. The bridge reads its headers; it does not start its screen overlay or OCR engine. Without the optional bridge you can still display/import subtitles and open a manually editable export form.
-2. To enable lookup and Anki export, build and register the native host:
-
-   ```sh
-   sh native/install.sh "$HOME/eng-helper"
-   ```
-
-   See [native setup](native/README.md) for dependencies, dictionary paths and translation configuration. Registration is per-user, for ordinary Linux Firefox (sandboxed Flatpak/Snap Firefox may need additional native-host access).
-3. In Firefox, visit `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `extension/manifest.json`.
+1. In Firefox, visit `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `extension/manifest.json`.
+2. Open the extension popup and follow **Dictionary, translation & Anki**, or open the add-on's Options from Firefox's extension manager. Import a local JSON/TSV dictionary, and optionally set an OpenRouter API key and model ID for English–Russian contextual translation and missing definitions. No model is selected automatically; saving an empty key disables remote lookup.
+3. For export, start Anki with AnkiConnect enabled at `http://127.0.0.1:8765`. Configure its API key if required. The default deck is `Mining` and the note type is `Lapis`; these must already exist. A different note type must have the same field names. **Check services** checks AnkiConnect and shows dictionary/translation configuration; it does not validate the OpenRouter key or model.
 4. Reload an existing video tab. Subplayer looks for accessible caption tracks and supported player caption elements automatically. To import an SRT/VTT file, open settings with `Alt+Shift+O` and choose **Import**.
+
+The extension no longer calls the historical `native/` bridge. Existing registrations may be removed; see [legacy native documentation](native/README.md). Native environment variables and EngHelper configuration files are not read by the JavaScript implementation.
 
 Temporary add-ons disappear after Firefox restarts. For regular Firefox installation, package with `npm run build:extension` and sign the add-on through Mozilla; unsigned ZIPs cannot be installed permanently in standard release Firefox.
 
 ## Use
 
 - Playback shows only interactive captions inside the video; no persistent in-page toolbar. Captions are mounted inside the player (outside its suppressed source-caption layer), so page and nested-container scrolling move them naturally with the video. Dictionary/export dialogs use a separate viewport overlay. Use the extension icon to open the appearance menu.
-- Click a caption word to pause the video and open the dictionary card: definition, translation, pronunciation, level, part of speech and highlighted sentence context, when returned by EngHelper. Click outside the card, press Escape or use Close to dismiss it. Playback resumes only if it was playing before the lookup. The Anki export form stays open on outside or caption-word clicks, preserving edits.
+- Click a caption word to pause the video and open the dictionary card: definition, translation, pronunciation, level, part of speech and highlighted sentence context, when available from the imported dictionary or configured OpenRouter model. Click outside the card, press Escape or use Close to dismiss it. Playback resumes only if it was playing before the lookup. The Anki export form stays open on outside or caption-word clicks, preserving edits.
 - Open settings with `Alt+Shift+O` or right-click an interactive caption. **Close settings** hides the controls again. Settings contain subtitle import, delay and **Use selection** for selected page text.
 - Clicking either word in a recognized adjacent phrasal verb (for example **roll out**, **give up** or **look up**) looks up the full phrase and highlights both words. Common verb inflections use the base phrase for lookup. Detection uses a small built-in list, not EngHelper's complete vocabulary; separated phrases and phrases across punctuation/line breaks are not automatically joined. Shift-click another word to select any range manually; hold Shift while hovering to look up a single word.
-- The dictionary card has no audio playback or lower-right action buttons. **+ Anki** opens sentence, word, definition, word/sentence translation, source, URL and tags in an editable export dialog. A pending lookup fills untouched definition/translation fields without overwriting your edits; lookup failures still allow manual editing. The native bridge uses EngHelper's `Mining` deck and `Lapis` note type, with the default tag `subplayer`.
-- **Video audio** provides start/end handles, segment replay, recording and download. Syntax-aware sentence boundaries select the initial clip; labels under the timeline show sentence text, with zoom controls on the right. Imported subtitles and accessible native tracks supply cue times. On YouTube, Subplayer attempts to load the full caption track from the same-origin timedtext URL already requested by the player, so the sentence can continue beyond the selected word and future sentence markers are available before playback reaches them. If that request is unavailable or fails, live DOM captions use observed caption history or the currently available text with estimated timing, explicitly marked in the form. Neither source provides word-level speech alignment. Moving a handle updates the export sentence and requests a fresh sentence translation, preserving manually edited translations during pending requests. Changing the range invalidates the previous recording. The export form uses a compact two-column layout where space permits. Clips are limited to 30 seconds; export requires recording the selected range when browser capture is available, and the native bridge always requires video audio.
+- The dictionary card has no audio playback or lower-right action buttons. **+ Anki** opens sentence, word, definition, word/sentence translation, source, URL and tags in an editable export dialog. A pending lookup fills untouched definition/translation fields without overwriting your edits; lookup failures still allow manual editing. JavaScript exports directly to AnkiConnect using the configured deck and Lapis-compatible note type, with the default tag `subplayer`. Imported dictionary pronunciation (optional base64 MP3) goes to `ExpressionAudio`, recorded video audio to `SentenceAudio`, and the screenshot to `Picture`. Missing pronunciation does not prevent export. There is no offline Anki-collection fallback.
+- **Video audio** provides start/end handles, segment replay, recording and download. Syntax-aware sentence boundaries select the initial clip; labels under the timeline show sentence text, with zoom controls on the right. Imported subtitles and accessible native tracks supply cue times. On YouTube, Subplayer attempts to load the full caption track from the same-origin timedtext URL already requested by the player, so the sentence can continue beyond the selected word and future sentence markers are available before playback reaches them. If that request is unavailable or fails, live DOM captions use observed caption history or the currently available text with estimated timing, explicitly marked in the form. Neither source provides word-level speech alignment. Moving a handle updates the export sentence and requests a fresh sentence translation, preserving manually edited translations during pending requests. Changing the range invalidates the previous recording. The export form uses a compact two-column layout where space permits. Clips are limited to 30 seconds; export requires recording the selected range when browser capture is available, video audio is optional when capture is unsupported.
 - Screenshot attachment is checked by default and captures a downscaled video frame. Cross-origin/DRM restrictions can prevent capture; uncheck the option to export without it.
 - Click the extension's toolbar icon to open the appearance menu. It shows a subtitle preview and offers **Toggle subtitles** for the current tab and **Player controls** to open the in-page settings. Appearance changes are previewed as you edit and saved persistently as global settings, applying to videos across tabs; **Reset** restores the defaults.
 - **Language / Язык** at the top of the appearance menu switches its interface between English and Russian and remembers the choice. This does not change subtitle or dictionary languages. Numeric appearance values can be typed directly beside their sliders; invalid values are not saved.
@@ -45,13 +41,43 @@ Temporary add-ons disappear after Firefox restarts. For regular Firefox installa
 - Fullscreen works when the player container enters fullscreen. Browser fullscreen of the video element alone and picture-in-picture cannot display injected page controls.
 - Imported subtitle timing is relative to the video's timeline. After a successful import, adjust **Subtitle delay (seconds)** from -3600 to 3600 in 0.1-second steps; positive values show cues later and negative values show them earlier. Each successful import resets the delay to zero. Choose **Use site captions** to stop using the imported file and immediately return to native captions (or YouTube's caption fallback); this also resets the delay.
 - Subtitle cue times are not word-level speech alignment. Sentence snapping depends on punctuation and available cue history; live DOM captions may not expose a complete transcript. Multiple sentences within a cue receive approximate proportional times, not verified speech boundaries. Browser stream buffering and recording-stop latency can include neighboring audio at clip boundaries; exact speech cuts are not guaranteed. The “update last card” function is not included.
-- EngHelper's screen OCR, global Wayland hotkey and Qt overlay controls remain separate; this extension integrates the word-learning workflow, not every desktop control.
+- EngHelper's screen OCR, global Wayland hotkey and Qt overlay controls are not part of this extension. The JS lookup uses explicit dictionary words and imported `forms`, not EngHelper's full morphology, CEFR/frequency inference or dictionary/audio downloaders. Legacy FreeDict/Wiktionary/Simple English files need conversion to the JSON/TSV schema below. Yandex, Ollama and direct offline Anki collection writes are not used.
+
+## Local dictionary format
+
+Import one UTF-8 `.json` or `.tsv` file in Options. Import replaces the previous dictionary atomically after validation; invalid files keep the previous dictionary. Data persists in IndexedDB across page/background restarts. Clearing extension/profile data removes it. Limits: 32 MiB per file, 1–100,000 entries, case-insensitively unique words, 256 characters per word, 8,192 per text field and 256 items per list. Lookup is case-insensitive, exact-word first, then an imported `forms` alias. Ambiguous form aliases resolve to the alphabetically first matching headword.
+
+JSON is an array of objects. Only `word` is required; optional text fields are `definition`, `translation`, `ipa`, `level`, `pos`, `example`, `inflection`. Optional string arrays are `synonyms`, `forms`, `labels`, `glosses`. Nested `senses` and `components` are supported as below; optional `audio` is raw base64 MP3 data, at most 512 KiB of encoded text (no data-URL prefix or local file path).
+
+```json
+[
+  {
+    "word": "walk",
+    "definition": "to move on foot",
+    "translation": "идти пешком",
+    "ipa": "/wɔːk/",
+    "level": "A1",
+    "pos": "verb",
+    "forms": ["walks", "walked", "walking"],
+    "synonyms": ["stroll"],
+    "senses": [{"pos": "verb", "definition": "move on foot", "translations": ["ходить"]}],
+    "components": [{"part": "walk", "meaning": "move on foot"}]
+  }
+]
+```
+
+TSV has a required header row with `word` and any optional text/string-array columns above. Use literal tab characters between columns; list items use `|`. Every row must have the same number of columns. Quoted tabs/newlines and nested `senses`, `components`, `audio` columns are not supported in TSV. Example (columns separated by tabs):
+
+```tsv
+word	definition	translation	forms
+walk	to move on foot	идти пешком	walks|walked|walking
+```
 
 ## Performance and privacy
 
-No framework, bundler, WASM, OCR model, continuously running animation loop, or extension-side translation model. Caption updates are event-driven; imported cues use a cached interval index and binary search. File size, cue count, bridge request size and concurrent native requests are bounded. Native work starts only after a user selects a word or exports a note; it does not keep EngHelper's desktop process loaded. These are design choices, not measured claims of being the fastest extension.
+No framework, bundler, WASM, OCR model, continuously running animation loop, or extension-side translation model. Caption updates are event-driven; imported cues use a cached interval index and binary search. Runtime requests are limited to 2 MiB and four concurrent operations. Successful complete lookups have a bounded five-minute cache, invalidated on settings/dictionary changes. These are design choices, not measured claims of being the fastest extension.
 
-The extension runs on video pages and reads caption text. Only a selected word/phrase and its sentence are sent to the local native bridge for lookup. Export also sends the edited fields, source URL and optional screenshot. Translation normally sends selected context to Yandex; missing definitions and fallback translation may go to OpenRouter or local Ollama. See native setup for a local-only mode. No analytics. The native host is restricted to this extension's fixed ID; it does not expose an HTTP server. Page content is rendered as text, not executable HTML.
+The extension reads caption text on video pages. Local dictionary lookup stays in the browser's IndexedDB. Only when an OpenRouter key and model are configured, the selected word/phrase and sentence are sent to `https://openrouter.ai/api/v1/chat/completions`; model/API errors preserve local results with a warning. Edited card fields, source URL and selected attachments are sent to local AnkiConnect only on export. API keys are stored in browser local storage without encryption, not synced, and not returned in lookup/status responses. No analytics. Remote and imported content is rendered as text; Anki HTML is escaped. For strictly local dictionary use, leave the OpenRouter key empty.
 
 ## Development and verification
 
@@ -73,4 +99,4 @@ SUBPLAYER_BROWSER=firefox npm run test:browser
 SUBPLAYER_BROWSER=firefox npm run test:audio
 ```
 
-Alternatively install Playwright's Chromium or set `SUBPLAYER_CHROMIUM` to an existing Chromium executable and run `npm run test:browser`. These tests exercise the real browser DOM, not a packaged add-on/native-host connection. Native build and protocol checks are documented in `native/README.md`; they never write real Anki cards.
+Alternatively install Playwright's Chromium or set `SUBPLAYER_CHROMIUM` to an existing Chromium executable and run `npm run test:browser`. These tests exercise the real browser DOM and IndexedDB with mocked extension messaging. Service unit tests mock OpenRouter/AnkiConnect responses and never add real cards or use API credits. They do not establish live API compatibility, AnkiConnect browser-origin authorization, or successful export from an installed add-on. The files under `native/` and `test:native` remain historical and are not required to build or run the extension.

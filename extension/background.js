@@ -1,37 +1,68 @@
 "use strict";
 
-const HOST = "com.enghelper.subplayer";
 const ACTIONS = new Set(["lookup", "export", "status"]);
 let pending = 0;
+let generation = 0;
 const lookups = new Map();
+const bytes = value => new TextEncoder().encode(value).length;
+
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && (changes.enghelperSettings || changes.dictionaryRevision)) {
+    generation++;
+    lookups.clear();
+  }
+});
+
+function validate(message) {
+  if (bytes(JSON.stringify(message)) > 2 * 1024 * 1024) throw new Error("Request is too large.");
+  if (message.action === "status") return;
+  const limits = { word: 256, sentence: 8192, definition: 32768, translation: 32768, sentenceTranslation: 32768, source: 2048, url: 8192, videoAudio: 650 * 1024, picture: 700 * 1024 };
+  for (const [field, limit] of Object.entries(limits)) {
+    if (message[field] !== undefined && (typeof message[field] !== "string" || bytes(message[field]) > limit)) throw new Error(`Invalid or oversized field: ${field}`);
+  }
+  if (!message.word?.trim()) throw new Error("Word is required.");
+  if (message.tags !== undefined && (!Array.isArray(message.tags) || message.tags.length > 32 || message.tags.some(tag => typeof tag !== "string" || bytes(tag) > 128))) throw new Error("Invalid tags.");
+}
+
+async function dispatch(message) {
+  const stored = await browser.storage.local.get("enghelperSettings");
+  const config = SubplayerLookup.settings(stored.enghelperSettings);
+  if (message.action === "status") {
+    const dictionary = await SubplayerDictionary.status();
+    let available = false, warning = "";
+    try { available = (await SubplayerAnki.status(config)).available === true; }
+    catch (error) { warning = error.message; }
+    return { lookup: true, export: available, dictionariesAvailable: dictionary.count > 0, dictionary,
+      translationConfigured: !!(config.openRouterKey && config.openRouterModel),
+      exportAudioFields: ["ExpressionAudio", "SentenceAudio"], warning };
+  }
+  const entry = await SubplayerDictionary.lookup(message.word);
+  return message.action === "lookup"
+    ? SubplayerLookup.lookup(message, entry, config)
+    : SubplayerAnki.exportNote(message, entry, config);
+}
 
 browser.runtime.onMessage.addListener((message, sender) => {
-  if (sender.id !== browser.runtime.id || !message || !ACTIONS.has(message.action)) {
-    return undefined;
-  }
-  if (new TextEncoder().encode(JSON.stringify(message)).length > 900 * 1024) {
-    return Promise.resolve({ ok: false, error: "Request is too large." });
-  }
+  if (sender.id !== browser.runtime.id || !message || !ACTIONS.has(message.action)) return undefined;
+  try { validate(message); }
+  catch (error) { return Promise.resolve({ ok: false, error: error.message }); }
   const key = message.action === "lookup" ? JSON.stringify([message.word, message.sentence]) : null;
   const cached = key && lookups.get(key);
   if (cached && Date.now() - cached.time < 300000) return Promise.resolve(cached.response);
-  if (pending >= 4) {
-    return Promise.resolve({ ok: false, error: "EngHelper is busy. Try again shortly." });
-  }
+  if (pending >= 4) return Promise.resolve({ ok: false, error: "EngHelper is busy. Try again shortly." });
   pending++;
-  return browser.runtime.sendNativeMessage(HOST, message)
-    .then(response => {
-      if (key && response && response.ok && response.result && !response.result.warning && JSON.stringify(response).length < 16000) {
+  const started = generation;
+  return dispatch(message)
+    .then(result => {
+      const response = { ok: true, result };
+      if (key && started === generation && !result.warning && JSON.stringify(response).length < 16000) {
         lookups.delete(key);
         lookups.set(key, { time: Date.now(), response });
         if (lookups.size > 32) lookups.delete(lookups.keys().next().value);
       }
       return response;
     })
-    .catch(error => ({
-      ok: false,
-      error: `EngHelper bridge: ${error.message}. See native setup in the README.`
-    }))
+    .catch(error => ({ ok: false, error: String(error.message || error).slice(0, 1000) }))
     .finally(() => { pending--; });
 });
 

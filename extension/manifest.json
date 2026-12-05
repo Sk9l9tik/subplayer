@@ -12,8 +12,9 @@
       }
     }
   },
-  "permissions": ["nativeMessaging", "activeTab", "storage"],
-  "background": { "scripts": ["background.js"], "persistent": false },
+  "permissions": ["activeTab", "storage", "https://openrouter.ai/*", "http://127.0.0.1:8765/*"],
+  "background": { "scripts": ["dictionary.js", "lookup.js", "anki.js", "background.js"], "persistent": false },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
   "browser_action": { "default_title": "Subplayer settings", "default_popup": "popup.html" },
   "content_scripts": [{
     "matches": ["http://*/*", "https://*/*", "file:///*"],

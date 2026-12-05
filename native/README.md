@@ -1,6 +1,10 @@
-# Optional Firefox native bridge (Linux)
+# Historical Firefox native bridge (Linux)
 
-This bridge belongs to **Subplayer**. It reads EngHelper's existing headers and dictionaries without modifying the EngHelper project. Firefox cannot directly call local C++ code; install the bridge only if you want EngHelper lookup and Anki export. Subtitle display/import works without it.
+**Not used by the current extension.** Lookup, local dictionary import, OpenRouter translation and AnkiConnect export now run in JavaScript under `extension/`. The current manifest has no `nativeMessaging` permission and never calls this host. Use the [current setup and dictionary schema](../README.md), not the installer below.
+
+If an older version registered this host, removing `~/.mozilla/native-messaging-hosts/com.enghelper.subplayer.json` unregisters it for ordinary Linux Firefox. Existing EngHelper installations/data are not modified by the new extension. Native keys, environment variables and config files are not migrated automatically; set keys/model and import converted JSON/TSV in extension Options.
+
+The remaining instructions document the old implementation for reference and legacy tests only. That bridge reads EngHelper's headers and dictionaries without modifying the EngHelper project.
 
 ## Setup
 

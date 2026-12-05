@@ -3,67 +3,99 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function setup(sendNativeMessage) {
-  let listener;
+function setup(lookup = async () => ({ definition: 'test' }), exportNote = async () => ({ exported: true })) {
+  let listener, onChanged;
   const browser = {
-    runtime: { id: 'subplayer@enghelper.local', sendNativeMessage, onMessage: { addListener(fn) { listener = fn; } } },
-    browserAction: { onClicked: { addListener() {} } },
+    runtime: { id: 'subplayer@enghelper.local', onMessage: { addListener(fn) { listener = fn; } } },
+    storage: { local: { get: async () => ({ enghelperSettings: {} }) }, onChanged: { addListener(fn) { onChanged = fn; } } },
     commands: { onCommand: { addListener() {} } }
   };
-  vm.runInNewContext(fs.readFileSync('extension/background.js', 'utf8'), { browser, TextEncoder });
-  return message => listener(message, { id: browser.runtime.id });
+  const SubplayerDictionary = { lookup: async () => null, status: async () => ({ name: 'dict', count: 2 }) };
+  const SubplayerLookup = { settings: value => value, lookup };
+  const SubplayerAnki = { exportNote, status: async () => ({ available: true, version: 6 }) };
+  vm.runInNewContext(fs.readFileSync('extension/background.js', 'utf8'), { browser, TextEncoder, SubplayerDictionary, SubplayerLookup, SubplayerAnki });
+  const send = (message, sender = { id: browser.runtime.id }) => listener(message, sender);
+  send.changed = changes => onChanged(changes, 'local');
+  send.anki = SubplayerAnki;
+  return send;
 }
 
-test('background bounds native concurrency and reports bridge errors', async () => {
+test('background bounds JS concurrency, rejects foreign senders and reports errors', async () => {
   const resolvers = [];
   const send = setup(() => new Promise(resolve => resolvers.push(resolve)));
-  const requests = Array.from({ length: 4 }, () => send({ action: 'status' }));
-  assert.equal((await send({ action: 'status' })).ok, false);
-  resolvers.forEach(resolve => resolve({ ok: true }));
+  const requests = Array.from({ length: 4 }, () => send({ action: 'lookup', word: 'hello' }));
+  assert.equal((await send({ action: 'lookup', word: 'hello' })).ok, false);
+  await new Promise(resolve => setImmediate(resolve));
+  resolvers.forEach(resolve => resolve({ definition: 'hi' }));
   await Promise.all(requests);
-  const failing = setup(() => Promise.reject(new Error('host missing')));
-  assert.match((await failing({ action: 'lookup', word: 'hello' })).error, /host missing/);
+  const failing = setup(() => Promise.reject(new Error('dictionary unavailable')));
+  assert.match((await failing({ action: 'lookup', word: 'hello' })).error, /dictionary unavailable/);
   assert.equal(send({ action: 'shell' }), undefined);
+  assert.equal(send({ action: 'lookup', word: 'hello' }, { id: 'other' }), undefined);
 });
 
-test('background forwards audio and screenshot exports without modifying the payload', async () => {
+test('background forwards audio and screenshot exports to JS without native messaging', async () => {
   let forwarded;
-  const send = setup(async (host, message) => {
-    assert.equal(host, 'com.enghelper.subplayer');
-    forwarded = message;
-    return { ok: true };
-  });
-  const request = {
-    action: 'export', word: 'hello',
-    videoAudio: 'YQ=='.repeat(650 * 256),
-    picture: 'YQ=='.repeat(200 * 256)
-  };
+  const send = setup(undefined, async message => { forwarded = message; return { exported: true }; });
+  const request = { action: 'export', word: 'hello', videoAudio: 'A'.repeat(650 * 1024), picture: 'A'.repeat(700 * 1024) };
   assert.equal((await send(request)).ok, true);
   assert.deepEqual(forwarded, request);
 });
 
-test('background applies the native request limit to UTF-8 bytes, including the exact boundary', async () => {
+test('background bounds UTF-8 fields and total message size', async () => {
   let calls = 0;
-  const send = setup(async () => { calls++; return { ok: true }; });
-  const request = { action: 'export', word: 'é', videoAudio: '' };
-  request.videoAudio = 'A'.repeat(900 * 1024 - Buffer.byteLength(JSON.stringify(request)));
-  assert.equal(Buffer.byteLength(JSON.stringify(request)), 900 * 1024);
-  assert.equal((await send(request)).ok, true);
-  request.word += 'é';
-  assert.ok(JSON.stringify(request).length <= 900 * 1024);
-  assert.equal((await send(request)).error, 'Request is too large.');
+  const send = setup(async () => { calls++; return {}; });
+  assert.equal((await send({ action: 'lookup', word: 'é'.repeat(128) })).ok, true);
+  assert.equal((await send({ action: 'lookup', word: 'é'.repeat(129) })).ok, false);
+  assert.equal((await send({ action: 'lookup', word: '' })).ok, false);
+  assert.equal((await send({ action: 'lookup', word: [] })).ok, false);
+  assert.equal((await send({ action: 'export', word: 'a', tags: [1] })).ok, false);
+  assert.equal((await send({ action: 'lookup', word: 'a', extra: 'A'.repeat(2 * 1024 * 1024) })).error, 'Request is too large.');
   assert.equal(calls, 1);
 });
 
-test('background caches successful contextual lookups but never exports', async () => {
+test('background caches contextual lookups and invalidates settings/import changes, never exports', async () => {
   let calls = 0;
-  const send = setup(async () => { calls++; return { ok: true, result: { definition: 'test' } }; });
-  await send({ action: 'lookup', word: 'hello', sentence: 'Say hello' });
-  await send({ action: 'lookup', word: 'hello', sentence: 'Say hello' });
+  const count = async () => { calls++; return { definition: 'test' }; };
+  const send = setup(count, count);
+  const message = { action: 'lookup', word: 'hello', sentence: 'Say hello' };
+  await send(message); await send(message);
   assert.equal(calls, 1);
-  await send({ action: 'lookup', word: 'hello', sentence: 'Another hello' });
+  send.changed({ enghelperSettings: {} });
+  await send(message);
   assert.equal(calls, 2);
-  await send({ action: 'export', word: 'hello' });
-  await send({ action: 'export', word: 'hello' });
+  send.changed({ dictionaryRevision: {} });
+  await send(message);
+  assert.equal(calls, 3);
+  await send({ ...message, sentence: 'Another hello' });
   assert.equal(calls, 4);
+  await send({ action: 'export', word: 'hello' }); await send({ action: 'export', word: 'hello' });
+  assert.equal(calls, 6);
+});
+
+test('background does not repopulate cache with results pending across dictionary changes', async () => {
+  let calls = 0, finish;
+  const send = setup(() => { calls++; return new Promise(resolve => { finish = resolve; }); });
+  const message = { action: 'lookup', word: 'hello' };
+  const first = send(message);
+  await new Promise(resolve => setImmediate(resolve));
+  send.changed({ dictionaryRevision: {} });
+  finish({ definition: 'old' }); await first;
+  const second = send(message);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 2);
+  finish({ definition: 'new' }); await second;
+});
+
+test('status reports dictionary/translation separately from Anki without leaking settings', async () => {
+  const send = setup();
+  const result = (await send({ action: 'status' })).result;
+  assert.equal(result.export, true);
+  assert.equal(result.dictionary.count, 2);
+  assert.equal(result.translationConfigured, false);
+  assert.equal(result.ankiKey, undefined);
+  send.anki.status = async () => { throw new Error('AnkiConnect unavailable'); };
+  const unavailable = (await send({ action: 'status' })).result;
+  assert.equal(unavailable.export, false);
+  assert.match(unavailable.warning, /unavailable/);
 });

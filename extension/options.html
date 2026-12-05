@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Subplayer — Options</title>
+  <link rel="stylesheet" href="options.css">
+  <script src="dictionary.js" defer></script>
+  <script src="options.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">SUBPLAYER · ENGHELPER</p>
+      <h1>Options</h1>
+      <p>Configure dictionary lookup, Anki export, and the local word dictionary.</p>
+    </header>
+
+    <form id="settings-form">
+      <fieldset id="settings-fields" disabled>
+      <section aria-labelledby="lookup-heading">
+        <h2 id="lookup-heading">Dictionary lookup</h2>
+        <label for="openrouter-key">OpenRouter API key</label>
+        <input id="openrouter-key" name="openRouterKey" type="password" autocomplete="off" spellcheck="false">
+        <p class="help">The key is stored locally in your browser profile without encryption. When configured, the selected word and sentence are sent to OpenRouter for lookup.</p>
+        <label for="openrouter-model">OpenRouter model</label>
+        <input id="openrouter-model" name="openRouterModel" type="text" autocomplete="off" placeholder="Enter a model ID">
+      </section>
+
+      <section aria-labelledby="anki-heading">
+        <h2 id="anki-heading">Anki export</h2>
+        <label for="anki-deck">Deck</label>
+        <input id="anki-deck" name="ankiDeck" type="text">
+        <label for="anki-model">Note type</label>
+        <input id="anki-model" name="ankiModel" type="text">
+        <label for="anki-key">AnkiConnect key</label>
+        <input id="anki-key" name="ankiKey" type="password" autocomplete="off" spellcheck="false">
+      </section>
+      <div class="actions"><button class="primary" type="submit">Save settings</button></div>
+      </fieldset>
+    </form>
+
+    <section aria-labelledby="dictionary-heading">
+      <h2 id="dictionary-heading">Local dictionary</h2>
+      <p class="help">Import one JSON or TSV dictionary file. Importing replaces the current local dictionary.</p>
+      <label for="dictionary-file">Dictionary file</label>
+      <input id="dictionary-file" type="file" accept=".json,.tsv,application/json,text/tab-separated-values,text/plain">
+      <div class="actions">
+        <button id="import-dictionary" type="button">Import dictionary</button>
+        <button id="clear-dictionary" type="button" class="secondary">Clear dictionary</button>
+      </div>
+      <p id="dictionary-status" class="help" aria-live="polite"></p>
+    </section>
+
+    <section aria-labelledby="bridge-heading">
+      <h2 id="bridge-heading">Services</h2>
+      <p class="help">Check AnkiConnect availability, local dictionary status, and translation settings.</p>
+      <button id="test-connection" type="button">Check services</button>
+    </section>
+    <p id="status" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>
