@@ -34,6 +34,13 @@ test('icon popup loads saved appearance, previews edits, persists, resets and se
       };
     });
     await page.goto('http://subplayer.test/popup.html');
+    assert.equal(await page.locator('#menu-toggle').count(), 0);
+    assert.equal(await page.getByRole('tab').count(), 0);
+    assert.equal(await page.locator('#appearance-panel').isVisible(), true);
+    assert.equal(await page.getByRole('button', { name: 'Toggle subtitles' }).isVisible(), true);
+    assert.equal(await page.getByRole('button', { name: 'Player controls' }).isVisible(), true);
+    assert.equal(await page.getByRole('link', { name: 'Settings', exact: true }).getAttribute('href'), 'options.html?tab=7');
+    assert.equal(await page.locator('#settings-language').count(), 0);
     const size = page.getByLabel('Subtitle Size', { exact: true });
     await size.waitFor();
     assert.equal(await size.inputValue(), '42');
@@ -57,8 +64,8 @@ test('icon popup loads saved appearance, previews edits, persists, resets and se
     await sizeValue.press('Enter');
     assert.equal(await page.evaluate(() => window.saved.subtitleAppearance.size), 52);
     await sizeValue.fill('52');
-    await page.locator('#settings-language').selectOption('ru');
-    await page.waitForFunction(() => window.saved.settingsLanguage === 'ru');
+    await page.evaluate(() => browser.storage.local.set({ settingsLanguage: 'ru' }));
+    await page.reload();
     await page.getByRole('heading', { name: 'Внешний вид', exact: true }).waitFor();
     assert.equal(await page.locator('html').getAttribute('lang'), 'ru');
     assert.equal(await page.locator('#appearance-size-value').inputValue(), '52', 'leaving invalid input restores the saved value');
@@ -68,9 +75,9 @@ test('icon popup loads saved appearance, previews edits, persists, resets and se
     assert.equal(await page.locator('#appearance-size').inputValue(), '54');
     await page.reload();
     await page.getByRole('heading', { name: 'Внешний вид', exact: true }).waitFor();
-    assert.equal(await page.locator('#settings-language').inputValue(), 'ru');
     assert.equal(await page.locator('#appearance-size').inputValue(), '54');
-    await page.locator('#settings-language').selectOption('en');
+    await page.evaluate(() => browser.storage.local.set({ settingsLanguage: 'en' }));
+    await page.reload();
     await page.getByRole('heading', { name: 'Appearance', exact: true }).waitFor();
     await page.getByLabel('Second subtitle language', { exact: true }).selectOption('ru');
     assert.equal(await page.evaluate(() => window.saved.subtitleAppearance.secondaryLanguage), 'ru');

@@ -105,6 +105,39 @@ test('YouTube player request loads full future captions once and exposes them to
   } finally { await browser.close(); }
 });
 
+for (const fixture of [
+  { name: 'missing active word uses visible-caption fallback instead of a distant matching sentence', active: 'Cisco router interfaces are disabled by default.', sentence: 'We deliberately turn them on.', low: 9, high: 13, estimated: true },
+  { name: 'active partial caption match takes priority over a distant exact caption match', active: 'We deliberately enable the interfaces.', sentence: 'We deliberately enable the interfaces.', low: 10, high: 14, estimated: false }
+]) {
+  test(fixture.name, async () => {
+    const { browser, page } = await launch();
+    try {
+      await page.evaluate(active => {
+        window.youtubeResponse = `<transcript><text start="10" dur="4">${active}</text><text start="20" dur="4">We deliberately turn them on.</text></transcript>`;
+        const video = document.querySelector('video');
+        Object.defineProperty(video, 'duration', { configurable: true, value: 30 });
+        Object.defineProperty(video, 'currentTime', { configurable: true, writable: true, value: 11 });
+        const caption = document.createElement('div');
+        caption.className = 'ytp-caption-segment';
+        caption.textContent = 'We deliberately turn them on.';
+        document.querySelector('.html5-video-player').append(caption);
+        window.emitTimedText('https://www.youtube.com/api/timedtext?v=sFck88rcl4s&lang=en&fmt=srv3');
+      }, fixture.active);
+      await page.waitForFunction(() => document.querySelector('video').__subplayerState.captionSource.getSelectedCues().length === 2);
+      await page.getByRole('button', { name: 'deliberately', exact: true }).click();
+      await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+      assert.equal(await panel.locator('[name=sentence]').inputValue(), fixture.sentence);
+      const wordTime = fixture.low + ('We '.length + 'deliberately'.length / 2) / fixture.sentence.length * 4;
+      const start = Number(await panel.getByLabel('Audio start').inputValue());
+      const end = Number(await panel.getByLabel('Audio end').inputValue());
+      assert.ok(start <= wordTime && wordTime <= end, `range ${start}–${end} contains clicked word estimate ${wordTime}`);
+      assert.ok(start >= fixture.low && end <= fixture.high);
+      if (fixture.estimated) assert.match(await panel.locator('.audio-note').textContent(), /Estimated timing/);
+    } finally { await browser.close(); }
+  });
+}
+
 test('Anki waits for in-flight YouTube captions before opening the editable sentence form', async () => {
   const { browser, page } = await launch();
   try {

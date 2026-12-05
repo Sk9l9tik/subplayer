@@ -422,24 +422,47 @@
     const video = state.video, now = video.currentTime || 0;
     const offset = state.imported ? state.offset : 0;
     const maximum = Number.isFinite(video.duration) ? video.duration : Infinity;
+    const normalize = text => text.replace(/\s+/g, ' ').trim().toLowerCase();
+    const source = normalize(captionText), anchor = normalize(word);
+    const sourceOffset = wordOffset >= 0 ? captionText.slice(0, wordOffset).replace(/\s+/g, ' ').trimStart().length : 0;
+    const sourceAt = source.indexOf(anchor, sourceOffset);
+    function nearestMatch(items, time, delay = 0, window = null) {
+      let best = null;
+      items.forEach((item, index) => {
+        if (window && (item.start + delay >= window.end || item.end + delay <= window.start)) return;
+        const text = normalize(item.text);
+        for (let at = text.indexOf(anchor); anchor && at >= 0; at = text.indexOf(anchor, at + 1)) {
+          if (/[\p{L}\p{N}]['’-]?$/u.test(text.slice(Math.max(0, at - 3), at)) || /^['’-]?[\p{L}\p{N}]/u.test(text.slice(at + anchor.length, at + anchor.length + 3))) continue;
+          let before = 0, after = 0;
+          while (before < 80 && at > before && sourceAt > before && text[at - before - 1] === source[sourceAt - before - 1]) before++;
+          while (after < 80 && at + anchor.length + after < text.length && sourceAt + anchor.length + after < source.length && text[at + anchor.length + after] === source[sourceAt + anchor.length + after]) after++;
+          const score = text === source && at === sourceAt ? Infinity : before + after;
+          const distance = Math.max(item.start + delay - time, time - item.end - delay, 0);
+          if (!best || score > best.score || score === best.score && distance < best.distance) best = { item, index, at, text, score, distance };
+        }
+      });
+      return best;
+    }
     let cues = state.imported ? state.cues : state.captionSource.getSelectedCues();
-    if (!cues.length && captionText.trim()) cues = [{ start: Math.max(0, now - 2) - offset, end: Math.min(maximum, now + 2) - offset, text: captionText, estimated: true }];
+    const captionWindow = { start: Math.max(0, now - 2), end: Math.min(maximum, now + 2) };
+    let cueMatch = nearestMatch(SubplayerSubtitles.activeAt(cues, now - offset), now, offset) || nearestMatch(cues, now, offset, captionWindow);
+    if (!cueMatch && captionText.trim() && (!cues.length || now < cues.at(-1).end + offset + .5)) {
+      cues = [{ start: captionWindow.start - offset, end: captionWindow.end - offset, text: captionText, estimated: true }];
+      cueMatch = nearestMatch(cues, now, offset);
+    }
     const sentences = SubplayerSubtitles.sentences(cues).map(item => ({
       start: Math.max(0, item.start + offset), end: Math.min(maximum, item.end + offset), text: item.text, estimated: item.estimated
     })).filter(item => item.end > item.start);
     const estimated = cues.some(cue => cue.estimated) || sentences.some(sentence => sentence.estimated);
     const hasCues = sentences.length > 0 && now < sentences.at(-1).end + .5;
-    const matchingCues = cues.filter(cue => cue.text.trim() === captionText.trim());
-    const selectedCue = matchingCues.find(cue => cue.start + offset <= now && now < cue.end + offset) || matchingCues.at(-1) ||
-      cues.find(cue => cue.start + offset <= now && now < cue.end + offset && cue.text.toLowerCase().includes(word.toLowerCase())) ||
-      cues.find(cue => cue.start + offset <= now && now < cue.end + offset);
-    const cueText = selectedCue?.text || captionText;
-    const position = wordOffset >= 0 && cueText === captionText ? wordOffset : cueText.toLowerCase().indexOf(word.toLowerCase());
-    const fraction = position >= 0 ? Math.min(.999, (position + word.length / 2) / Math.max(1, cueText.length)) : .5;
-    const wordTime = Math.max(0, Math.min(maximum, selectedCue && hasCues ? selectedCue.start + offset + (selectedCue.end - selectedCue.start) * fraction : now));
-    let firstSentence = hasCues ? sentences.findIndex(sentence => sentence.start <= wordTime && wordTime < sentence.end) : -1;
-    if (firstSentence < 0 && hasCues) firstSentence = sentences.findIndex(sentence => sentence.start <= now && now < sentence.end);
-    if (firstSentence < 0 && hasCues) firstSentence = sentences.reduce((best, item, index) => Math.abs(item.start - now) < Math.abs(sentences[best].start - now) ? index : best, 0);
+    const selectedCue = cueMatch?.item;
+    const fraction = cueMatch ? Math.min(.999, (cueMatch.at + anchor.length / 2) / cueMatch.text.length) : .5;
+    let wordTime = Math.max(0, Math.min(maximum, selectedCue && hasCues ? selectedCue.start + offset + (selectedCue.end - selectedCue.start) * fraction : now));
+    const sentenceMatch = hasCues ? nearestMatch(sentences, wordTime, 0, selectedCue ? { start: selectedCue.start + offset, end: selectedCue.end + offset } : captionWindow) : null;
+    const firstSentence = sentenceMatch ? sentenceMatch.index : -1;
+    if (sentenceMatch && (wordTime < sentenceMatch.item.start || wordTime > sentenceMatch.item.end)) {
+      wordTime = sentenceMatch.item.start + (sentenceMatch.at + anchor.length / 2) / sentenceMatch.text.length * (sentenceMatch.item.end - sentenceMatch.item.start);
+    }
     let start = Math.max(0, wordTime - 2.5), end = Math.min(maximum, wordTime + 2.5);
     if (firstSentence >= 0) {
       const sentence = sentences[firstSentence];
@@ -461,7 +484,7 @@
     const inputs = ['start', 'end'].map(name => {
       const input = document.createElement('input'); input.type = 'range'; input.min = String(viewStart); input.max = String(viewEnd); input.step = 'any'; input.value = String(name === 'start' ? start : end); input.className = 'audio-range-' + name; input.setAttribute('aria-label', 'Audio ' + name); range.append(input); return input;
     });
-    let clip, selectedSentence = firstSentence >= 0 ? sentences[firstSentence].text : state.sentence;
+    let clip, selectedSentence = firstSentence >= 0 ? sentences[firstSentence].text : captionText;
     if (selectedCue && firstSentence >= 0 && !sentences[firstSentence].estimated && !/[.!?…。！？]/.test(selectedSentence) && selectedSentence !== selectedCue.text.trim()) selectedSentence = selectedCue.text.trim();
     function updateRange() {
       const low = Number(inputs[0].value), high = Number(inputs[1].value), span = viewEnd - viewStart || 1;
@@ -741,7 +764,7 @@
     activeState = state;
     if (!state.dialog) state.resumeAfterDialog = !state.video.paused;
     if (state.audioClip) state.audioClip.dispose();
-    state.audioClip = audioClip(state, word, sentence, Number(selectedWords[0]?.dataset.offset ?? -1));
+    state.audioClip = audioClip(state, highlight, sentence, Number(selectedWords[0]?.dataset.offset ?? -1));
     state.video.pause();
     states.forEach(other => { if (other !== state) closeDialog(other); });
     const generation = ++state.lookupGeneration;
@@ -776,7 +799,7 @@
       if (!state.imported) await state.captionSource.whenCuesReady();
       if (state.disposed || state.dialog !== menu) return;
       state.audioClip.dispose();
-      state.audioClip = audioClip(state, word, sentence, Number(selectedWords[0]?.dataset.offset ?? -1));
+      state.audioClip = audioClip(state, highlight, sentence, Number(selectedWords[0]?.dataset.offset ?? -1));
       openPanel(state, context, menu.lookupResult || {}, lookup);
     });
     lookup.then(response => {

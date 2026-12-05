@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "test": "node --test tests/subtitles.test.cjs tests/background.test.cjs tests/dictionary.test.cjs tests/lookup.test.cjs tests/anki.test.cjs",
-    "test:browser": "node --test tests/browser.test.cjs tests/players.test.cjs tests/dialog.test.cjs tests/audio-dom.test.cjs tests/appearance.test.cjs tests/popup-sizing.test.cjs tests/layout.test.cjs tests/dual.test.cjs tests/dual-modes.test.cjs tests/inoriginal-layout.test.cjs tests/sentence-boundaries.test.cjs tests/youtube-captions.test.cjs tests/options.test.cjs tests/dictionary-browser.test.cjs",
+    "test:browser": "node --test tests/browser.test.cjs tests/players.test.cjs tests/dialog.test.cjs tests/audio-dom.test.cjs tests/appearance.test.cjs tests/popup-sizing.test.cjs tests/layout.test.cjs tests/dual.test.cjs tests/dual-modes.test.cjs tests/inoriginal-layout.test.cjs tests/sentence-boundaries.test.cjs tests/youtube-captions.test.cjs tests/options.test.cjs tests/options-scroll.test.cjs tests/dictionary-browser.test.cjs",
     "test:native": "python3 tests/native_test.py",
     "test:audio": "node --test tests/audio-media.test.cjs",
     "lint:extension": "web-ext lint --source-dir extension",

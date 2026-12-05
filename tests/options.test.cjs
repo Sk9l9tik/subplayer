@@ -15,14 +15,15 @@ async function launch() {
     await route.fulfill({ body: await fs.readFile('extension/' + file), contentType });
   });
   await page.addInitScript(() => {
-    window.saved = { enghelperSettings: { openRouterKey: 'old-key', openRouterModel: '', ankiDeck: 'My Deck', ankiModel: 'Basic', ankiKey: 'anki-secret' } };
+    window.saved = window.frameElement ? parent.saved : JSON.parse(sessionStorage.getItem('saved') || 'null') || { enghelperSettings: { openRouterKey: 'old-key', openRouterModel: '', ankiDeck: 'My Deck', ankiModel: 'Basic', ankiKey: 'anki-secret' } };
     window.messages = [];
     window.dictionary = { name: 'Starter', count: 2 };
     window.browser = {
       storage: { local: {
-        get: async key => ({ [key]: structuredClone(window.saved[key]) }),
-        set: async values => Object.assign(window.saved, structuredClone(values))
+        get: async keys => Object.fromEntries((Array.isArray(keys) ? keys : [keys]).map(key => [key, structuredClone(window.saved[key])])),
+        set: async values => { Object.assign(window.saved, structuredClone(values)); sessionStorage.setItem('saved', JSON.stringify(window.saved)); }
       } },
+      tabs: { get: async id => ({ id, url: 'https://video.example.test/watch' }), query: async () => [{ id: 99, url: 'http://options.test/options.html' }], sendMessage: async (id, message) => { window.messages.push({ id, message }); return { ok: true }; } },
       runtime: { sendMessage: async message => { window.messages.push(message); return { ok: true, result: { lookup: true, export: true, dictionariesAvailable: true, translationConfigured: true, dictionary: window.dictionary } }; } }
     };
     window.SubplayerDictionary = {
@@ -32,7 +33,7 @@ async function launch() {
     };
   });
   await page.goto('http://options.test/options.html');
-  await page.getByRole('heading', { name: 'Options', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Subplayer Settings', exact: true }).waitFor();
   return { browser, page };
 }
 
@@ -46,8 +47,8 @@ test('options load and save local settings without inventing an OpenRouter model
     assert.equal(await page.getByLabel('Deck').inputValue(), 'My Deck');
     assert.equal(await page.getByLabel('Note type').inputValue(), 'Basic');
     assert.equal(await page.locator('#dictionary-status').textContent(), 'Starter: 2 entries');
-    assert.match(await page.locator('.help').first().textContent(), /stored locally.*without encryption/i);
-    assert.match(await page.locator('.help').first().textContent(), /word and sentence are sent to OpenRouter/i);
+    assert.match(await page.locator('#services .help').first().textContent(), /stored locally.*without encryption/i);
+    assert.match(await page.locator('#services .help').first().textContent(), /word and sentence are sent to OpenRouter/i);
 
     await model.fill('provider/model-choice');
     await page.getByLabel('Deck').fill('Mining');
@@ -74,6 +75,39 @@ test('dictionary import and clear use the local dictionary API and report status
   } finally { await browser.close(); }
 });
 
+test('language selection localizes every settings section and restores English without losing edits', async () => {
+  const { browser, page } = await launch();
+  try {
+    const language = page.getByLabel('Extension language');
+    const deck = page.getByLabel('Deck');
+    const model = page.getByLabel('OpenRouter model');
+    await deck.fill('Unsaved deck');
+    await model.fill('temporary/model');
+    const url = page.url();
+
+    await language.selectOption('ru');
+    await page.getByRole('heading', { name: 'Словари', exact: true }).waitFor();
+    assert.equal(await page.locator('#dictionary-status').textContent(), 'Starter: 2 записи');
+    assert.equal(await page.getByLabel('Язык расширения').count(), 1);
+    assert.equal(await page.getByLabel('Файл словаря').count(), 1);
+    assert.equal(await page.getByLabel('Колода').inputValue(), 'Unsaved deck');
+    assert.equal(await page.getByLabel('Модель OpenRouter').inputValue(), 'temporary/model');
+    await page.getByRole('button', { name: 'Проверить сервисы', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: 'AnkiConnect: доступен; словарь: 2 записи; перевод: настроен.' }).waitFor();
+    await page.locator('#dictionary-file').setInputFiles({ name: 'words.tsv', mimeType: 'text/tab-separated-values', buffer: Buffer.from('word\tdefinition\nhello\tgreeting\n') });
+    await page.getByRole('button', { name: 'Импортировать словарь', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: 'Импортировано 3 записи из words.tsv.' }).waitFor();
+    assert.equal(page.url(), url);
+
+    await page.getByLabel('Язык расширения').selectOption('en');
+    await page.getByRole('heading', { name: 'Dictionaries', exact: true }).waitFor();
+    assert.deepEqual(await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link').allTextContents(), ['⚙General', '◐Appearance', '▤Dictionaries', '▣Anki', '⇄Services']);
+    assert.equal(await page.getByLabel('Deck').inputValue(), 'Unsaved deck');
+    assert.equal(await page.getByLabel('OpenRouter model').inputValue(), 'temporary/model');
+    assert.equal(page.url(), url);
+  } finally { await browser.close(); }
+});
+
 test('connection check reports each service and surfaces Anki warnings', async () => {
   const { browser, page } = await launch();
   try {
@@ -86,6 +120,150 @@ test('connection check reports each service and surfaces Anki warnings', async (
     }; });
     await page.getByRole('button', { name: 'Check services', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'AnkiConnect: unavailable; dictionary: 0 entries; translation: not configured. Warning: AnkiConnect: connection refused' }).waitFor();
-    assert.equal(await page.getByRole('status').textContent(), 'AnkiConnect: unavailable; dictionary: 0 entries; translation: not configured. Warning: AnkiConnect: connection refused');
+    assert.equal(await page.locator('#status').textContent(), 'AnkiConnect: unavailable; dictionary: 0 entries; translation: not configured. Warning: AnkiConnect: connection refused');
+  } finally { await browser.close(); }
+});
+
+
+test('settings page shares appearance persistence, language and originating player tab', async () => {
+  const { browser, page } = await launch();
+  try {
+    await page.goto('http://options.test/options.html?tab=7');
+    const size = page.getByLabel('Subtitle Size value', { exact: true });
+    await size.fill('45');
+    await page.waitForFunction(() => window.saved.subtitleAppearance?.size === 45);
+    assert.match(await page.locator('#appearance-site').textContent(), /video.example.test/);
+    assert.equal(await page.locator('#subtitle-settings').count(), 0, 'appearance editor is part of the settings page, not an iframe');
+    await page.locator('#site-appearance').check();
+    await size.fill('55');
+    await page.waitForFunction(() => window.saved.subtitleAppearanceSites?.['video.example.test']?.size === 55);
+    assert.equal(await page.evaluate(() => window.saved.subtitleAppearance.size), 45, 'site styling does not overwrite global appearance');
+    const editorBounds = await page.locator('#appearance-panel').boundingBox();
+    assert.ok(editorBounds.width > 700, 'appearance editor uses the settings content width');
+    const language = page.getByLabel('Extension language');
+    const deck = page.getByLabel('Deck');
+    const model = page.getByLabel('OpenRouter model');
+    await deck.fill('Unsaved deck');
+    await model.fill('temporary/model');
+    const pageUrl = page.url();
+    await language.selectOption('ru');
+    await page.getByRole('heading', { name: 'Внешний вид', exact: true }).waitFor();
+    await page.getByRole('status').filter({ hasText: 'Язык сохранён.' }).waitFor();
+    const russianNav = page.getByRole('navigation', { name: 'Разделы настроек' });
+    assert.deepEqual(await russianNav.getByRole('link').allTextContents(), ['⚙Общие', '◐Внешний вид', '▤Словари', '▣Anki', '⇄Сервисы']);
+    assert.equal(await page.getByRole('heading', { name: 'Словари', exact: true }).count(), 1);
+    assert.equal(await page.getByRole('heading', { name: 'Сервисы', exact: true }).count(), 1);
+    assert.equal(await page.getByLabel('API-ключ OpenRouter').count(), 1);
+    assert.equal(await page.getByRole('button', { name: 'Сохранить настройки', exact: true }).count(), 1);
+    assert.equal(page.url(), pageUrl, 'language change does not reload the settings page');
+    assert.equal(await page.locator('#anki-deck').inputValue(), 'Unsaved deck');
+    assert.equal(await page.locator('#openrouter-model').inputValue(), 'temporary/model');
+    assert.equal(await page.evaluate(() => window.saved.settingsLanguage), 'ru');
+    await page.reload();
+    await page.getByRole('heading', { name: 'Настройки Subplayer', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Внешний вид', exact: true }).waitFor();
+    assert.equal(await page.getByLabel('Язык расширения').inputValue(), 'ru');
+    assert.equal(await page.locator('#appearance-size-value').inputValue(), '55');
+    assert.equal(await page.getByLabel('API-ключ OpenRouter').inputValue(), 'old-key');
+    assert.equal(await page.getByLabel('Колода').inputValue(), 'My Deck');
+  } finally { await browser.close(); }
+});
+
+
+test('settings sidebar navigates all five sections with keyboard, scroll tracking and deep links', async () => {
+  const { browser, page } = await launch();
+  try {
+    const nav = page.getByRole('navigation', { name: 'Settings sections' });
+    assert.deepEqual(await nav.getByRole('link').allTextContents(), ['⚙General', '◐Appearance', '▤Dictionaries', '▣Anki', '⇄Services']);
+    await page.getByLabel('Subtitle Size value', { exact: true }).waitFor();
+    for (const name of ['General', 'Appearance', 'Dictionaries', 'Anki', 'Services']) {
+      const link = nav.getByRole('link', { name, exact: true });
+      await link.focus();
+      await link.press('Enter');
+      await page.waitForFunction(id => location.hash === '#' + id && document.querySelector('.sidebar a[aria-current]')?.hash === '#' + id, name.toLowerCase());
+      const section = page.locator('#' + name.toLowerCase());
+      const bounds = await section.boundingBox();
+      assert.ok(bounds.y >= 0 && bounds.y < 300, `${name} is brought into view`);
+      assert.equal(await nav.isVisible(), true);
+    }
+    await page.locator('#dictionaries').evaluate(section => section.scrollIntoView());
+    await page.waitForFunction(() => document.querySelector('.sidebar a[aria-current]')?.hash === '#dictionaries');
+    await page.goto('http://options.test/options.html?tab=7#anki');
+    await page.getByLabel('Subtitle Size value', { exact: true }).waitFor();
+    await page.waitForFunction(() => document.querySelector('.sidebar a[aria-current]')?.hash === '#anki');
+    assert.equal(new URL(page.url()).searchParams.get('tab'), '7');
+    assert.match(await page.locator('#appearance-site').textContent(), /video.example.test/, 'appearance editor uses the originating player tab');
+    await page.getByLabel('Deck').fill('Unsaved deck');
+    await nav.getByRole('link', { name: 'Services', exact: true }).click();
+    await nav.getByRole('link', { name: 'Anki', exact: true }).click();
+    assert.equal(await page.getByLabel('Deck').inputValue(), 'Unsaved deck', 'section navigation does not reload or discard edits');
+  } finally { await browser.close(); }
+});
+
+test('Dictionaries and Anki navigation does not jump to Services in tall windows', async () => {
+  const { browser, page } = await launch();
+  try {
+    await page.locator('#appearance-size-value').waitFor();
+    for (const height of [720, 1080, 1440]) {
+      await page.setViewportSize({ width: 1280, height });
+      for (const id of ['dictionaries', 'anki', 'services']) {
+        await page.locator(`.sidebar a[href="#${id}"]`).click();
+        await page.waitForFunction(id => location.hash === '#' + id && document.querySelector('.sidebar a[aria-current]')?.hash === '#' + id, id);
+        assert.ok(Math.abs((await page.locator('#' + id).boundingBox()).y - 20) < 2, `${id} aligns with the top scroll margin at ${height}px`);
+      }
+    }
+    for (const id of ['dictionaries', 'anki']) {
+      await page.goto(`http://options.test/options.html?tab=7#${id}`);
+      await page.locator('#appearance-size-value').waitFor();
+      await page.waitForFunction(id => document.querySelector('.sidebar a[aria-current]')?.hash === '#' + id, id);
+      assert.ok(Math.abs((await page.locator('#' + id).boundingBox()).y - 20) < 2, `${id} deep link aligns in a tall window`);
+    }
+  } finally { await browser.close(); }
+});
+
+test('settings use compact rows with a right-side preview that follows document scrolling', async () => {
+  const { browser, page } = await launch();
+  try {
+    await page.getByLabel('Subtitle Size value', { exact: true }).waitFor();
+    const controls = await page.locator('.appearance-editor .appearance').boundingBox();
+    const preview = await page.locator('.preview-card').boundingBox();
+    assert.ok(preview.x >= controls.x + controls.width, 'preview sits to the right of settings');
+    assert.ok(Math.abs(preview.y - controls.y) < 2, 'preview and settings start on the same row');
+    assert.ok(controls.width >= 500 && controls.width <= 760, 'settings use a compact readable column');
+    const field = page.locator('.field').filter({ has: page.locator('#appearance-size') });
+    assert.ok((await field.boundingBox()).height <= 50, 'settings rows have compact spacing');
+    assert.ok((await page.locator('.sidebar').boundingBox()).width <= 210, 'sidebar leaves room for settings');
+    const label = await page.locator('label[for="settings-language"]').boundingBox();
+    const select = await page.locator('#settings-language').boundingBox();
+    assert.ok(select.x > label.x && Math.abs(select.y + select.height / 2 - label.y - label.height / 2) < 2, 'general setting label and control share a row');
+    assert.equal(await page.locator('.preview-card').evaluate(element => getComputedStyle(element).position), 'static');
+    assert.equal(await page.locator('.save-bar').evaluate(element => getComputedStyle(element).position), 'static');
+    for (const width of [1440, 1280, 1100, 1024, 900, 820, 800, 540, 390, 320]) {
+      await page.setViewportSize({ width, height: 740 });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `no horizontal overflow at ${width}px`);
+      const bounds = await page.locator('#appearance-size-value').boundingBox();
+      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width, `controls fit at ${width}px`);
+    }
+    const mobileControls = await page.locator('.appearance-editor .appearance').boundingBox();
+    const mobilePreview = await page.locator('.preview-card').boundingBox();
+    assert.ok(mobilePreview.y >= mobileControls.y + mobileControls.height, 'preview stacks below controls in narrow windows');
+  } finally { await browser.close(); }
+});
+
+test('settings navigation stays reachable in narrow windows without horizontal overflow', async () => {
+  const { browser, page } = await launch();
+  try {
+    await page.setViewportSize({ width: 390, height: 740 });
+    const nav = page.getByRole('navigation', { name: 'Settings sections' });
+    await page.getByLabel('Subtitle Size value', { exact: true }).waitFor();
+    await nav.getByRole('link', { name: 'Dictionaries', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('.sidebar a[aria-current]')?.hash === '#dictionaries');
+    const navBounds = await nav.boundingBox();
+    const sectionBounds = await page.locator('#dictionaries').boundingBox();
+    assert.ok(navBounds.y >= 0 && navBounds.y < 30, 'navigation stays at the top on mobile');
+    assert.ok(sectionBounds.y >= navBounds.y + navBounds.height, 'target is not covered by the sticky navigation');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await nav.getByRole('link', { name: 'General', exact: true }).click();
+    assert.ok((await page.getByLabel('Extension language').boundingBox()).y < 740);
   } finally { await browser.close(); }
 });

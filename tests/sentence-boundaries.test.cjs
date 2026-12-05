@@ -136,6 +136,27 @@ test('multiple sentences in one timed cue use estimated syntactic boundaries', a
   });
 });
 
+test('clicked word selects its reconstructed sentence even when rolling cue timing points into the previous sentence', async () => {
+  await withRange({ now: 3, duration: 20, word: 'deliberately', cues: [
+    [0, 10, 'Cisco router interfaces are disabled by default.'],
+    [2, 12, 'disabled by default. We deliberately turn them on.'],
+    [12, 14, 'After.']
+  ] }, async panel => {
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), 'We deliberately turn them on.');
+    await assertRange(panel, 10, 12, 'We deliberately turn them on.');
+  });
+});
+
+test('clicking a repeated word in the second active cue keeps that occurrence', async () => {
+  await withRange({ now: 3, duration: 20, word: 'target', occurrence: 1, cues: [
+    [0, 10, 'First target sentence.'],
+    [2, 12, 'Second target sentence.']
+  ] }, async panel => {
+    const wordTime = 2 + ('Second '.length + 'target'.length / 2) / 'Second target sentence.'.length * 10;
+    await assertRange(panel, wordTime - 2.5, wordTime + 2.5, 'First target sentence. Second target sentence.');
+  });
+});
+
 test('rolling caption exports use the reconstructed sentence rather than the raw current window', async () => {
   await withRange({ now: 5, cues: [[0, 2, 'We need to'], [2, 4, 'need to get'], [4, 6, 'to get home.']] }, async panel => {
     const wordTime = 4 + 'to'.length / 2 / 'to get home.'.length * 2;

@@ -2,6 +2,18 @@
 
 (() => {
   const api = window.SubplayerAppearance;
+  const params = new URLSearchParams(location.search);
+  const embedded = params.get("embedded") === "1" && window.frameElement;
+  const sourceTab = params.get("tab");
+  if (embedded) {
+    document.documentElement.classList.add("embedded");
+    new ResizeObserver(() => { window.frameElement.style.height = Math.ceil(document.body.getBoundingClientRect().height) + "px"; }).observe(document.body);
+  }
+  function currentTabs() {
+    return /^\d+$/.test(sourceTab || "")
+      ? browser.tabs.get(Number(sourceTab)).then(tab => [tab])
+      : browser.tabs.query({ active: true, currentWindow: true });
+  }
   const KEY = "subtitleAppearance";
   const SITES_KEY = "subtitleAppearanceSites";
   const LANGUAGE_KEY = "settingsLanguage";
@@ -13,13 +25,13 @@
   const translations = {
     "Automatic (site subtitles)": "Автоматически (субтитры сайта)",
     "Could not save language": "Не удалось сохранить язык", "Enter a valid value.": "Введите допустимое значение.", "Value is outside the supported range.": "Значение вне допустимого диапазона.", "Subtitle Font Family must be 120 characters or fewer.": "Название шрифта должно содержать не более 120 символов.", "Unavailable on this page. Open a regular webpage and try again.": "Недоступно на этой странице. Откройте обычную веб-страницу и попробуйте снова.", "No active tab is available.": "Нет активной вкладки.", "No video player responded.": "Видеоплеер не ответил.",
-    "Language": "Язык", "Settings language": "Язык настроек", "Save appearance for this website": "Сохранять оформление для этого сайта", "Site-specific appearance enabled": "Индивидуальное оформление включено", "Using global appearance": "Используется общее оформление", "No website available; site-specific appearance is unavailable.": "Сайт недоступен; индивидуальное оформление недоступно.", "APPEARANCE": "ВНЕШНИЙ ВИД", "LIVE PREVIEW": "ПРЕДПРОСМОТР", "SAMPLE CAPTION": "ПРИМЕР СУБТИТРОВ", "Changes update as you edit": "Изменения применяются сразу", "Player actions": "Действия плеера", "Toggle subtitles": "Включить/выключить субтитры", "Player controls": "Настройки плеера", "MAKE IT YOURS": "НАСТРОЙТЕ ПОД СЕБЯ", "Appearance": "Внешний вид", "Reset": "Сбросить", "Second subtitles appear only when the site exposes that language. No automatic translation.": "Вторые субтитры доступны, только если сайт предоставляет этот язык. Автоматического перевода нет.",
+    "Settings": "Настройки", "Subtitle appearance": "Внешний вид субтитров", "Dictionary, translation & Anki / Словари, перевод и Anki": "Словари, перевод и Anki", "Language": "Язык", "Settings language": "Язык настроек", "Save appearance for this website": "Сохранять оформление для этого сайта", "Site-specific appearance enabled": "Индивидуальное оформление включено", "Using global appearance": "Используется общее оформление", "No website available; site-specific appearance is unavailable.": "Сайт недоступен; индивидуальное оформление недоступно.", "APPEARANCE": "ВНЕШНИЙ ВИД", "LIVE PREVIEW": "ПРЕДПРОСМОТР", "SAMPLE CAPTION": "ПРИМЕР СУБТИТРОВ", "Changes update as you edit": "Изменения применяются сразу", "Player actions": "Действия плеера", "Toggle subtitles": "Включить/выключить субтитры", "Player controls": "Настройки плеера", "MAKE IT YOURS": "НАСТРОЙТЕ ПОД СЕБЯ", "Appearance": "Внешний вид", "Reset": "Сбросить", "Second subtitles appear only when the site exposes that language. No automatic translation.": "Вторые субтитры доступны, только если сайт предоставляет этот язык. Автоматического перевода нет.",
     "Languages": "Языки", "Styling and Hover": "Стиль и наведение", "Layout": "Расположение", "Typography": "Типографика", "Second subtitle appearance": "Внешний вид вторых субтитров", "Second subtitle color": "Цвет вторых субтитров", "Second subtitle outline color": "Цвет обводки вторых субтитров", "Second subtitle outline thickness": "Толщина обводки вторых субтитров", "Second subtitle shadow color": "Цвет тени вторых субтитров", "Second subtitle shadow thickness": "Толщина тени вторых субтитров", "Second subtitle background color": "Цвет фона вторых субтитров", "Second subtitle background opacity": "Непрозрачность фона вторых субтитров", "Second subtitle blur": "Размытие вторых субтитров", "Second subtitle text alignment": "Выравнивание вторых субтитров", "Second subtitle size": "Размер вторых субтитров", "Second subtitle font thickness": "Толщина шрифта вторых субтитров", "Second subtitle font family": "Шрифт вторых субтитров", "Second subtitle line height": "Высота строки вторых субтитров", "Second subtitle letter spacing": "Межбуквенный интервал вторых субтитров", "Second subtitle italic": "Курсив вторых субтитров", "Second subtitle language": "Второй язык субтитров", "Off": "Выкл.", "Russian": "Русский", "English": "Английский", "Spanish": "Испанский", "French": "Французский", "German": "Немецкий", "Italian": "Итальянский", "Portuguese": "Португальский", "Japanese": "Японский", "Korean": "Корейский", "Chinese": "Китайский", "Ukrainian": "Украинский", "Arabic": "Арабский", "Turkish": "Турецкий", "Polish": "Польский", "Subtitle Color": "Цвет субтитров", "Subtitle Outline Color": "Цвет обводки субтитров", "Subtitle Outline Thickness": "Толщина обводки субтитров", "Subtitle Shadow Color": "Цвет тени субтитров", "Subtitle Shadow Thickness": "Толщина тени субтитров", "Subtitle Background Color": "Цвет фона субтитров", "Subtitle Background Opacity": "Непрозрачность фона субтитров", "Subtitle blur": "Размытие субтитров", "Subtitle Alignment": "Расположение субтитров", "Bottom": "Снизу", "Top": "Сверху", "Subtitle Text Alignment": "Выравнивание текста субтитров", "Left": "Слева", "Center": "По центру", "Right": "Справа", "Subtitle position offset from bottom": "Смещение от нижнего края", "Subtitle position offset from top": "Смещение от верхнего края", "Subtitle left offset": "Смещение слева", "Subtitle right offset": "Смещение справа", "Subtitles Width (%)": "Ширина субтитров (%)", "Subtitle Size": "Размер субтитров", "Subtitle Font Thickness": "Толщина шрифта субтитров", "Subtitle Font Family": "Шрифт субтитров", "Line height": "Высота строки", "Letter spacing": "Межбуквенный интервал", "Italic": "Курсив", "Appearance saved": "Внешний вид сохранён", "Saving…": "Сохранение…", "Saving defaults…": "Сохранение настроек по умолчанию…", "Default appearance saved": "Настройки внешнего вида сброшены", "Appearance controls are unavailable.": "Настройки внешнего вида недоступны.", "Could not save appearance": "Не удалось сохранить внешний вид", "Could not save defaults": "Не удалось сохранить настройки", "Could not load saved appearance": "Не удалось загрузить настройки", "Connecting to this tab…": "Подключение к этой вкладке…", "Sent to the current tab": "Отправлено в текущую вкладку", "Unavailable on this page. Open a regular webpage and try again.": "Недоступно на этой странице. Откройте обычную веб-страницу и попробуйте снова.", "No active tab is available.": "Нет активной вкладки.", "No video player responded.": "Видеоплеер не ответил."
   };
   const t = text => language === "ru" ? translations[text] || text : text;
   const controls = document.getElementById("controls");
   const preview = document.querySelector(".preview");
-  const status = document.getElementById("status");
+  const status = document.getElementById("appearance-status") || document.getElementById("status");
   const definitions = [
     { group: "Languages", key: "secondaryLanguage", label: "Second subtitle language", type: "select", options: [["off", "Off"], ["auto", "Automatic (site subtitles)"], ["ru", "Russian"], ["en", "English"], ["es", "Spanish"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["pt", "Portuguese"], ["ja", "Japanese"], ["ko", "Korean"], ["zh", "Chinese"], ["uk", "Ukrainian"], ["ar", "Arabic"], ["tr", "Turkish"], ["pl", "Polish"]] },
     { group: "Styling and Hover", key: "color", label: "Subtitle Color", type: "color" },
@@ -68,10 +80,7 @@
   function report(message, params = []) { status.textContent = [t(message), ...params].join(""); }
   function translateStatic() {
     document.documentElement.lang = language;
-    document.title = "Subplayer — " + t("Appearance");
-    document.querySelector(".language-label").firstChild.textContent = t("Language") + " ";
-    document.getElementById("settings-language").setAttribute("aria-label", t("Settings language"));
-    document.querySelector(".live").lastChild.textContent = " " + t("APPEARANCE");
+    document.title = "Subplayer — " + t("Settings");
     const eyebrow = document.querySelector(".preview-card .eyebrow");
     eyebrow.firstChild.textContent = t("LIVE PREVIEW") + " ";
     eyebrow.lastChild.textContent = " " + t("SAMPLE CAPTION");
@@ -79,7 +88,9 @@
     for (const [id, text] of [["toggle-subtitles", "Toggle subtitles"], ["player-controls", "Player controls"]]) {
       document.getElementById(id).lastChild.textContent = t(text);
     }
-    for (const [selector, text] of [[".preview-note", "Changes update as you edit"], [".section-heading .eyebrow", "MAKE IT YOURS"], ["h1", "Appearance"], ["#reset", "Reset"], [".appearance > .preview-note", "Second subtitles appear only when the site exposes that language. No automatic translation."]]) document.querySelector(selector).textContent = t(text);
+    for (const [selector, text] of [[".preview-note", "Changes update as you edit"], [".appearance .section-heading .eyebrow", "MAKE IT YOURS"], [".appearance .section-heading h1, .appearance .section-heading h3", "Appearance"], ["#reset", "Reset"], [".appearance-note", "Second subtitles appear only when the site exposes that language. No automatic translation."]]) document.querySelector(selector).textContent = t(text);
+    document.querySelector(".options-link").textContent = t("Settings");
+    document.getElementById("appearance-panel").setAttribute("aria-label", t("Subtitle appearance"));
     for (const title of controls.querySelectorAll(".group-title")) title.textContent = t(title.dataset.translation);
     for (const field of fields.values()) {
       field.label.textContent = t(field.definition.label);
@@ -90,6 +101,10 @@
     siteScope.setAttribute("aria-label", t("Save appearance for this website"));
     siteLabel.textContent = hostname ? `${t(siteScope.checked ? "Site-specific appearance enabled" : "Using global appearance")}: ${hostname}` : t("No website available; site-specific appearance is unavailable.");
   }
+  window.addEventListener("subplayer-language-change", event => {
+    language = event.detail === "ru" ? "ru" : "en";
+    if (initialized) translateStatic();
+  });
   function setEnabled(enabled) {
     controls.querySelectorAll("input,select,button").forEach(element => { element.disabled = !enabled; });
     siteScope.disabled = !enabled || !hostname;
@@ -195,7 +210,7 @@
   async function action(message, closeOnSuccess) {
     report("Connecting to this tab…");
     try {
-      const tabs = await browser.tabs.query({ active: true, currentWindow: true });
+      const tabs = await currentTabs();
       if (!tabs.length || tabs[0].id === undefined) throw new Error("No active tab is available.");
       const response = await browser.tabs.sendMessage(tabs[0].id, message);
       if (!response || response.ok !== true) throw new Error(response && response.error || "No video player responded.");
@@ -205,7 +220,7 @@
         button.querySelector(".action-icon").textContent = response.enabled ? "◉" : "○";
       }
       report("Sent to the current tab");
-      if (closeOnSuccess) window.close();
+      if (closeOnSuccess && !embedded) window.close();
     } catch (error) { report("Unavailable on this page. Open a regular webpage and try again.", [" (", t(error.message || String(error)), ")"]); }
   }
   document.getElementById("toggle-subtitles").addEventListener("click", () => action({ action: "toggle" }, false));
@@ -261,19 +276,11 @@
   if (document.fonts) document.fonts.addEventListener("loadingdone", () => { if (initialized) display(); });
   setEnabled(false);
   if (!api || !browser.storage || !browser.storage.local) { report("Appearance controls are unavailable."); return; }
-  const languageSelect = document.getElementById("settings-language");
-  languageSelect.disabled = true;
-  languageSelect.addEventListener("change", async () => {
-    language = languageSelect.value === "ru" ? "ru" : "en";
-    translateStatic(); report("");
-    try { await browser.storage.local.set({ [LANGUAGE_KEY]: language }); }
-    catch (error) { report("Could not save language", [": ", error.message || error]); }
-  });
-  const activeTab = browser.tabs && browser.tabs.query ? browser.tabs.query({ active: true, currentWindow: true }).catch(() => []) : Promise.resolve([]);
+  const activeTab = browser.tabs ? currentTabs().catch(() => []) : Promise.resolve([]);
   Promise.all([browser.storage.local.get([KEY, SITES_KEY, LANGUAGE_KEY]), activeTab]).then(([result, tabs]) => {
     try { hostname = new URL(tabs[0] && tabs[0].url).hostname.toLowerCase().replace(/\.$/, ""); } catch (_) { hostname = ""; }
     language = result[LANGUAGE_KEY] === "ru" ? "ru" : "en";
-    languageSelect.value = language; languageSelect.disabled = false;
+    if (tabs[0] && tabs[0].id !== undefined) document.querySelector(".options-link").href = "options.html?tab=" + tabs[0].id;
     globalSettings = api.normalize(result[KEY] || api.defaults);
     siteProfiles = result[SITES_KEY] && typeof result[SITES_KEY] === "object" ? result[SITES_KEY] : {};
     siteScope.checked = !!(hostname && Object.prototype.hasOwnProperty.call(siteProfiles, hostname));

@@ -3,60 +3,90 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Subplayer — Options</title>
+  <title data-i18n="Subplayer — Settings">Subplayer — Settings</title>
   <link rel="stylesheet" href="options.css">
   <script src="dictionary.js" defer></script>
   <script src="options.js" defer></script>
 </head>
 <body>
+  <aside class="sidebar">
+    <p class="sidebar-title">subplayer</p>
+    <nav aria-label="Settings sections" data-i18n-aria="Settings sections">
+      <a href="#general" aria-current="location" data-i18n="General"><span aria-hidden="true">⚙</span>General</a>
+      <a href="#appearance" data-i18n="Appearance"><span aria-hidden="true">◐</span>Appearance</a>
+      <a href="#dictionaries" data-i18n="Dictionaries"><span aria-hidden="true">▤</span>Dictionaries</a>
+      <a href="#anki" data-i18n="Anki"><span aria-hidden="true">▣</span>Anki</a>
+      <a href="#services" data-i18n="Services"><span aria-hidden="true">⇄</span>Services</a>
+    </nav>
+  </aside>
   <main>
     <header>
-      <p class="eyebrow">SUBPLAYER · ENGHELPER</p>
-      <h1>Options</h1>
-      <p>Configure dictionary lookup, Anki export, and the local word dictionary.</p>
+      <h1 data-i18n="Subplayer Settings">Subplayer Settings</h1>
+      <p data-i18n="Subtitle appearance, dictionary lookup, translation and Anki export.">Subtitle appearance, dictionary lookup, translation and Anki export.</p>
     </header>
 
-    <form id="settings-form">
-      <fieldset id="settings-fields" disabled>
-      <section aria-labelledby="lookup-heading">
-        <h2 id="lookup-heading">Dictionary lookup</h2>
-        <label for="openrouter-key">OpenRouter API key</label>
-        <input id="openrouter-key" name="openRouterKey" type="password" autocomplete="off" spellcheck="false">
-        <p class="help">The key is stored locally in your browser profile without encryption. When configured, the selected word and sentence are sent to OpenRouter for lookup.</p>
-        <label for="openrouter-model">OpenRouter model</label>
-        <input id="openrouter-model" name="openRouterModel" type="text" autocomplete="off" placeholder="Enter a model ID">
-      </section>
+    <section id="general" aria-labelledby="general-heading" tabindex="-1">
+      <h2 id="general-heading" data-i18n="General">General</h2>
+      <label for="settings-language" data-i18n="Extension language">Extension language</label>
+      <select id="settings-language" disabled><option value="en">English</option><option value="ru">Русский</option></select>
+    </section>
 
-      <section aria-labelledby="anki-heading">
-        <h2 id="anki-heading">Anki export</h2>
-        <label for="anki-deck">Deck</label>
-        <input id="anki-deck" name="ankiDeck" type="text">
-        <label for="anki-model">Note type</label>
-        <input id="anki-model" name="ankiModel" type="text">
-        <label for="anki-key">AnkiConnect key</label>
-        <input id="anki-key" name="ankiKey" type="password" autocomplete="off" spellcheck="false">
-      </section>
-      <div class="actions"><button class="primary" type="submit">Save settings</button></div>
-      </fieldset>
-    </form>
+    <section id="appearance" aria-labelledby="appearance-heading" tabindex="-1">
+      <div id="appearance-panel" class="appearance-editor" aria-label="Subtitle appearance">
+        <nav class="quick-actions" aria-label="Player actions" hidden><button id="toggle-subtitles" type="button"><span class="action-icon">◉</span>Toggle subtitles</button><button id="player-controls" type="button"><span class="action-icon">⚙</span>Player controls</button></nav>
+        <section class="appearance"><div class="section-heading"><div><span class="eyebrow">MAKE IT YOURS</span><h3 id="appearance-heading">Subtitle appearance</h3></div><button id="reset" class="reset" type="button">Reset</button></div>
+          <label class="site-scope"><input id="site-appearance" type="checkbox"> Save appearance for this website</label>
+          <p id="appearance-site" class="preview-note"></p>
+          <p class="appearance-note">Second subtitles appear only when the site exposes that language. No automatic translation.</p>
+          <div id="controls" aria-live="polite"></div>
+        </section>
+        <section class="preview-card"><div class="eyebrow">LIVE PREVIEW <span>•</span> SAMPLE CAPTION</div><div class="preview-stage"><div class="preview" aria-label="Live subtitle preview"><span class="preview-caption">The quick brown fox jumps over the lazy dog.</span></div></div><div class="preview-note">Changes update as you edit</div></section>
+        <a class="options-link" href="options.html" hidden>Settings</a>
+        <div id="appearance-status" class="status" role="status" aria-live="polite"></div>
+      </div>
+      <script src="appearance.js" defer></script>
+      <script src="popup.js" defer></script>
+    </section>
 
-    <section aria-labelledby="dictionary-heading">
-      <h2 id="dictionary-heading">Local dictionary</h2>
-      <p class="help">Import one JSON or TSV dictionary file. Importing replaces the current local dictionary.</p>
-      <label for="dictionary-file">Dictionary file</label>
+    <section id="dictionaries" aria-labelledby="dictionary-heading" tabindex="-1">
+      <h2 id="dictionary-heading" data-i18n="Dictionaries">Dictionaries</h2>
+      <p class="help" data-i18n="Import one JSON or TSV dictionary file. Importing replaces the current local dictionary.">Import one JSON or TSV dictionary file. Importing replaces the current local dictionary.</p>
+      <label for="dictionary-file" data-i18n="Dictionary file">Dictionary file</label>
       <input id="dictionary-file" type="file" accept=".json,.tsv,application/json,text/tab-separated-values,text/plain">
       <div class="actions">
-        <button id="import-dictionary" type="button">Import dictionary</button>
-        <button id="clear-dictionary" type="button" class="secondary">Clear dictionary</button>
+        <button id="import-dictionary" type="button" data-i18n="Import dictionary">Import dictionary</button>
+        <button id="clear-dictionary" type="button" class="secondary" data-i18n="Clear dictionary">Clear dictionary</button>
       </div>
       <p id="dictionary-status" class="help" aria-live="polite"></p>
     </section>
 
-    <section aria-labelledby="bridge-heading">
-      <h2 id="bridge-heading">Services</h2>
-      <p class="help">Check AnkiConnect availability, local dictionary status, and translation settings.</p>
-      <button id="test-connection" type="button">Check services</button>
-    </section>
+    <form id="settings-form">
+      <fieldset id="settings-fields" disabled>
+        <section id="anki" aria-labelledby="anki-heading" tabindex="-1">
+          <h2 id="anki-heading" data-i18n="Anki">Anki</h2>
+          <label for="anki-deck" data-i18n="Deck">Deck</label>
+          <input id="anki-deck" name="ankiDeck" type="text">
+          <label for="anki-model" data-i18n="Note type">Note type</label>
+          <input id="anki-model" name="ankiModel" type="text">
+          <label for="anki-key" data-i18n="AnkiConnect key">AnkiConnect key</label>
+          <input id="anki-key" name="ankiKey" type="password" autocomplete="off" spellcheck="false">
+        </section>
+
+        <section id="services" aria-labelledby="services-heading" tabindex="-1">
+          <h2 id="services-heading" data-i18n="Services">Services</h2>
+          <h3 data-i18n="OpenRouter translation">OpenRouter translation</h3>
+          <label for="openrouter-key" data-i18n="OpenRouter API key">OpenRouter API key</label>
+          <input id="openrouter-key" name="openRouterKey" type="password" autocomplete="off" spellcheck="false">
+          <p class="help" data-i18n="The key is stored locally in your browser profile without encryption. When configured, the selected word and sentence are sent to OpenRouter for lookup.">The key is stored locally in your browser profile without encryption. When configured, the selected word and sentence are sent to OpenRouter for lookup.</p>
+          <label for="openrouter-model" data-i18n="OpenRouter model">OpenRouter model</label>
+          <input id="openrouter-model" name="openRouterModel" type="text" autocomplete="off" placeholder="Enter a model ID" data-i18n-placeholder="Enter a model ID">
+          <h3 data-i18n="Connection status">Connection status</h3>
+          <p class="help" data-i18n="Check AnkiConnect availability, local dictionary status, and translation settings.">Check AnkiConnect availability, local dictionary status, and translation settings.</p>
+          <button id="test-connection" type="button" data-i18n="Check services">Check services</button>
+        </section>
+        <div class="save-bar"><button class="primary" type="submit" data-i18n="Save settings">Save settings</button></div>
+      </fieldset>
+    </form>
     <p id="status" role="status" aria-live="polite"></p>
   </main>
 </body>
