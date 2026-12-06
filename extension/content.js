@@ -978,7 +978,10 @@
       const label = document.createElement('label'); label.textContent = name; label.dataset.field = name;
       const input = document.createElement(['sentence', 'definition', 'translation', 'sentenceTranslation'].includes(name) ? 'textarea' : 'input');
       input.name = name; input.value = String(values[name]).slice(0, MAX_TEXT); label.append(input);
-      if (input.tagName === 'TEXTAREA') input.addEventListener('pointerdown', () => manuallySized.add(input), { once: true });
+      if (input.tagName === 'TEXTAREA') {
+        input.rows = 1;
+        input.addEventListener('pointerdown', () => manuallySized.add(input), { once: true });
+      }
       (['definition', 'source', 'url', 'tags'].includes(name) ? extra : panel).append(label); fields[name] = input;
       input.addEventListener('input', () => edited.add(name));
     }
@@ -1012,7 +1015,8 @@
     };
     cancel.addEventListener('click', () => closeDialog(state));
     actions.append(cancel, save); panel.append(clip.node, extra, message, actions); mountDialog(state, panel);
-    Object.values(fields).filter(input => input.tagName === 'TEXTAREA' && panel.contains(input) && !extra.contains(input)).forEach(fitTextarea);
+    Object.values(fields).filter(input => input.tagName === 'TEXTAREA' && !extra.contains(input)).forEach(fitTextarea);
+    layoutDialog(state, panel);
     fields.sentence.focus();
     if (clip.sentence !== context.sentence) clip.onSentenceChange(clip.sentence);
     lookup.then(response => {

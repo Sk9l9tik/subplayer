@@ -302,7 +302,7 @@
         const data = await read("meta", "source:" + source.id);
         if (data?.entries) {
           const entries = new Map(), forms = new Map();
-          for (const item of data.entries) { entries.set(item.key, item); for (const form of item.formKeys) if (!forms.has(form)) forms.set(form, item); }
+          for (const item of data.entries) { entries.set(item.key, item); for (const form of item.formKeys) if (!forms.has(form) || item.key < forms.get(form).key) forms.set(form, item); }
           custom.push({ entries, forms });
         }
         if (data?.bundle) {

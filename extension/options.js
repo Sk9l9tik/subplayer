@@ -76,6 +76,7 @@
     "Connection status": "Состояние подключений", "Check AnkiConnect availability, local dictionary status, and translation settings.": "Проверить AnkiConnect, состояние локального словаря и настройки перевода.",
     "Check services": "Проверить сервисы", "Save settings": "Сохранить настройки", "Settings sections": "Разделы настроек",
     "Language saved.": "Язык сохранён.", "Settings saved.": "Настройки сохранены.",
+    "Installed dictionaries are disabled.": "Установленные словари отключены.",
     "No dictionary imported.": "Словарь не импортирован.", "Could not read dictionary status.": "Не удалось получить состояние словаря.",
     "Dictionary tools are unavailable.": "Инструменты словаря недоступны.", "Choose a JSON or TSV dictionary file first.": "Сначала выберите файл словаря JSON или TSV.",
     "Local dictionary cleared.": "Локальный словарь очищен.", "Checking connection…": "Проверка подключения…",
@@ -172,10 +173,10 @@
     dictionaryInfo = info;
     dictionaryStatus.textContent = info && info.count
       ? `${info.name || (language === "ru" ? "Словарь" : "Dictionary")}: ${countEntries(info.count)}`
-      : t("No dictionary imported.");
+      : info?.files?.length ? t("Installed dictionaries are disabled.") : t("No dictionary imported.");
     if (info?.warnings?.length) dictionaryStatus.textContent += ` ${t("Warning")}: ${info.warnings.map(translatedError).join("; ")}`;
     severity(dictionaryStatus, info?.warnings?.length ? "warning" : "info");
-    clearButton.disabled = !info || !info.count;
+    clearButton.disabled = !info?.count && !info?.files?.length;
     dictionaryFiles.replaceChildren(...(info?.files || []).map(file => {
       const item = document.createElement("li");
       item.textContent = file.name + (file.size === null ? "" : ` — ${(file.size / 1024 / 1024).toFixed(2)} MiB`);
@@ -203,7 +204,7 @@
   function renderProfiles() {
     profileSelect.replaceChildren(new Option(t("Current configuration"), ""), ...profiles.map(profile => {
       const provider = providerFor(profile.translationUrl);
-      return new Option(`${profile.name} — ${provider === "custom" ? t("Custom API") : provider === "openrouter" ? "OpenRouter" : "TokenHarbor"}`, profile.id);
+      return new Option(`${profile.name} — ${provider === "custom" ? t("Custom API") : provider === "openrouter" ? "OpenRouter" : "TokenHarbor"}${profile.openRouterModel ? " · " + profile.openRouterModel : ""}`, profile.id);
     }));
     profileSelect.value = selectedProfile;
     updateProfile.disabled = deleteProfile.disabled = !selectedProfile;
@@ -311,7 +312,7 @@
     manageButton.disabled = busy;
     dictionaryType.disabled = busy;
     file.disabled = busy;
-    clearButton.disabled = busy || !dictionaryInfo?.count;
+    clearButton.disabled = busy || !dictionaryInfo?.count && !dictionaryInfo?.files?.length;
   }
   cancelInstall.addEventListener("click", () => installController?.abort());
   installButton.addEventListener("click", async () => {
@@ -360,11 +361,18 @@
 
   (async () => {
     try {
-      const saved = await browser.storage.local.get(SETTINGS_KEY);
+      const saved = await browser.storage.local.get([SETTINGS_KEY, PROFILES_KEY]);
       const settings = { ...defaults, ...(saved[SETTINGS_KEY] || {}) };
       Object.keys(defaults).forEach(key => { fields[key].value = settings[key] || ""; });
-    } catch (error) { report(error.message || "Could not load settings."); }
-    finally { settingsFields.disabled = false; }
+      const stored = saved[PROFILES_KEY];
+      profiles = Array.isArray(stored?.profiles) ? stored.profiles.filter(profile => profile && typeof profile.id === "string" && typeof profile.name === "string" && apiFields.every(key => typeof profile[key] === "string")) : [];
+      const selected = profiles.find(profile => profile.id === stored?.selectedId && apiFields.every(key => profile[key] === settings[key]));
+      selectedProfile = selected?.id || "";
+      profileName.value = selected?.name || "";
+      providerSelect.value = providerFor(settings.translationUrl);
+      renderProfiles();
+      settingsFields.disabled = false;
+    } catch (error) { report(error.message || "Could not load settings.", "error"); }
     await refreshDictionaryStatus();
   })();
 })();

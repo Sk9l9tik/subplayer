@@ -931,7 +931,7 @@ test('Anki export textareas size to wrapped content, cap long fields, preserve r
     await page.evaluate(() => {
       const video = document.querySelector('video'); video.pause = () => {}; video.play = () => Promise.resolve();
       window.requests = []; window.resolveLookup = null;
-      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage(request) {
+      window.browser = { storage: { local: { get: async () => ({ subtitleAppearance: { size: 12 } }) }, onChanged: { addListener() {} } }, runtime: { onMessage: { addListener() {} }, sendMessage(request) {
         window.requests.push(request);
         if (request.action === 'lookupPreview') return Promise.resolve({ ok: true, result: { definition: 'Tiny.', translation: 'Short.', sentenceTranslation: 'Brief.' } });
         if (request.action === 'lookup') return new Promise(resolve => { window.resolveLookup = resolve; });
@@ -941,7 +941,7 @@ test('Anki export textareas size to wrapped content, cap long fields, preserve r
     });
     for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
     const sentence = 'Selected word ' + 'with many extra wrapped words '.repeat(6) + 'at the end.';
-    await page.locator('input[type=file]').setInputFiles({ name: 'sizing.srt', mimeType: 'text/plain', buffer: Buffer.from(`1\\n00:00:00,000 --> 00:00:10,000\\n${sentence}\\n`) });
+    await page.locator('input[type=file]').setInputFiles({ name: 'sizing.srt', mimeType: 'text/plain', buffer: Buffer.from(`1\n00:00:00,000 --> 00:00:10,000\n${sentence}\n`) });
     await page.getByRole('button', { name: 'Selected', exact: true }).click();
     await page.getByRole('button', { name: '+ Anki', exact: true }).click();
     const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
@@ -960,15 +960,16 @@ test('Anki export textareas size to wrapped content, cap long fields, preserve r
     const manualHeight = await translationField.evaluate(node => node.getBoundingClientRect().height);
     assert.ok(manualHeight > compactHeight + 20, 'native vertical resize remains available');
     const longTranslation = 'A much longer translated phrase '.repeat(18).trim();
-    const longDefinition = 'A long definition that should grow when its collapsed field becomes visible. '.repeat(6).trim();
+    const longDefinition = 'A long definition that should grow when its collapsed field becomes visible.\n'.repeat(6).trim();
     await page.waitForFunction(() => window.resolveLookup);
     await page.evaluate(({ longTranslation, longDefinition }) => window.resolveLookup({ ok: true, result: {
       translation: longTranslation, definition: longDefinition, sentenceTranslation: longTranslation
     } }), { longTranslation, longDefinition });
-    await page.waitForFunction(({ longTranslation }) => document.querySelector('.panel [name=translation]').value === longTranslation, { longTranslation });
-    assert.equal(await translationField.evaluate(node => node.getBoundingClientRect().height), manualHeight, 'late lookup preserves the user's manual resize');
+    await page.waitForFunction(([node, text]) => node.value === text, [await translationField.elementHandle(), longTranslation]);
+    assert.equal(await translationField.evaluate(node => node.getBoundingClientRect().height), manualHeight, 'late lookup preserves the manual resize');
     await panel.locator('summary').click();
     const definitionField = panel.locator('[name=definition]');
+    await page.waitForFunction(node => node.style.height !== '', await definitionField.elementHandle());
     const definitionLayout = await definitionField.evaluate(node => ({ height: node.getBoundingClientRect().height, scrollHeight: node.scrollHeight }));
     assert.ok(definitionLayout.height > 48, 'collapsed long fields are sized when shown');
     assert.ok(definitionLayout.height <= 240, 'long fields have a reasonable initial height cap');

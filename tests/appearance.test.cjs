@@ -60,6 +60,8 @@ test('icon popup loads saved appearance, previews edits, persists, resets and se
     await sizeValue.fill('999');
     await sizeValue.press('Enter');
     assert.equal(await page.evaluate(() => window.saved.subtitleAppearance.size), 52);
+    assert.equal(await page.locator('#status').getAttribute('data-severity'), 'warning');
+    assert.equal(await page.locator('#status').getAttribute('data-label'), 'Warning');
     await sizeValue.fill('');
     await sizeValue.press('Enter');
     assert.equal(await page.evaluate(() => window.saved.subtitleAppearance.size), 52);
@@ -170,8 +172,128 @@ test('Appearance color controls update the preview and persist on both settings 
       await page.locator('#appearance-color').waitFor();
       for (const [key, color] of Object.entries(colors)) assert.equal(await page.locator('#appearance-' + key).inputValue(), color);
       assert.equal(await preview.evaluate(el => getComputedStyle(el).color), 'rgb(223, 35, 87)');
+      const status = page.locator(surface === 'options.html' ? '#appearance-status' : '#status');
+      const size = page.locator('#appearance-size-value');
+      await size.fill('999');
+      assert.equal(await status.getAttribute('data-severity'), 'warning');
+      assert.equal(await status.getAttribute('data-label'), 'Warning');
+      const warning = await status.evaluate(el => ({ color: getComputedStyle(el).color, border: getComputedStyle(el).borderLeftColor, prefix: getComputedStyle(el, '::before').content }));
+      assert.match(warning.prefix, /Warning/);
+      await page.evaluate(() => {
+        window.saveLocal = browser.storage.local.set;
+        browser.storage.local.set = async () => { throw new Error('Storage unavailable'); };
+      });
+      await size.fill('42');
+      await status.filter({ hasText: 'Storage unavailable' }).waitFor();
+      assert.equal(await status.getAttribute('role'), 'alert');
+      assert.equal(await status.getAttribute('data-severity'), 'error');
+      assert.equal(await status.getAttribute('data-label'), 'Error');
+      const error = await status.evaluate(el => ({ color: getComputedStyle(el).color, border: getComputedStyle(el).borderLeftColor }));
+      assert.notEqual(error.color, warning.color);
+      assert.notEqual(error.border, warning.border);
+      await page.evaluate(() => { browser.storage.local.set = window.saveLocal; });
+      await size.fill('44');
+      await status.filter({ hasText: 'Appearance saved' }).waitFor();
+      assert.equal(await status.getAttribute('data-severity'), 'info');
+      assert.equal(await status.getAttribute('data-label'), '');
       await page.close();
     }
+  } finally { await browser.close(); }
+});
+
+test('inline HSV picker supports pointer, keyboard and HEX edits and persists site/global colors', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 420, height: 600 } });
+    await page.route('http://editor.test/**', async route => {
+      const file = new URL(route.request().url()).pathname.slice(1);
+      await route.fulfill({ body: await fs.readFile('extension/' + file), contentType: file.endsWith('.js') ? 'application/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html' });
+    });
+    await page.addInitScript(() => {
+      const initial = {
+        subtitleAppearance: { color: '#ffffff', secondaryLanguage: 'ru' },
+        subtitleAppearanceSites: { 'watch.example.test': { color: '#123456', secondaryLanguage: 'ru' }, 'other.example.test': { color: '#abcdef' } }
+      };
+      window.windowCreateCalls = 0;
+      window.closed = false;
+      window.close = () => { window.closed = true; };
+      window.browser = {
+        windows: { create: async () => { window.windowCreateCalls++; } },
+        tabs: { query: async () => [{ id: 7, url: 'https://watch.example.test/video' }] },
+        storage: { local: {
+          get: async () => JSON.parse(localStorage.getItem('saved') || JSON.stringify(initial)),
+          set: async values => { const saved = await browser.storage.local.get(); localStorage.setItem('saved', JSON.stringify({ ...saved, ...values })); }
+        } }
+      };
+
+    });
+    await page.goto('http://editor.test/popup.html');
+    assert.equal(await page.locator('#site-appearance').isChecked(), true);
+    assert.match(await page.locator('#appearance-site').textContent(), /watch\.example\.test/);
+    for (const prefix of ['', 'secondaryAppearance.']) {
+      for (const [key, color] of Object.entries({ color: '#df2357', outlineColor: '#2f8c31', shadowColor: '#167ce9', backgroundColor: '#ab6912' })) {
+        const control = page.locator('[id="appearance-' + prefix + key + '"]');
+        assert.equal(await control.getAttribute('type'), 'text');
+        const row = control.locator('xpath=../..');
+        const swatch = row.locator('button.color-swatch');
+        await swatch.click();
+        const palette = row.locator('.color-picker');
+        assert.equal(await palette.isVisible(), true);
+        assert.equal(await page.locator('.color-picker:visible').count(), 1);
+        assert.equal(await page.locator('input[type=color]').count(), 0);
+        assert.equal(await page.evaluate(() => window.windowCreateCalls), 0, 'color changes do not open another window');
+        const bounds = await palette.boundingBox();
+        assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 420 && bounds.width === 270 && bounds.y >= 0 && bounds.y + bounds.height <= 601, `compact picker fits the popup: ${JSON.stringify(bounds)}`);
+        assert.equal(await palette.evaluate(el => getComputedStyle(el).position), 'absolute', 'picker overlays subsequent controls');
+        const hex = palette.locator('.color-hex');
+        await hex.fill('#ff0000');
+        const hue = palette.locator('.color-hue');
+        await hue.fill('120');
+        assert.equal(await hex.inputValue(), '#00ff00');
+        await hue.focus();
+        await hue.press('ArrowRight');
+        assert.notEqual(await hex.inputValue(), '#00ff00', 'hue supports keyboard changes');
+        await hue.fill('0');
+        const square = palette.locator('.color-square');
+        await square.click({ position: { x: 126, y: 71 } });
+        assert.equal(await hex.inputValue(), '#804040', 'SV square produces the selected color');
+        await square.press('ArrowLeft');
+        assert.notEqual(await hex.inputValue(), '#804040', 'SV square supports arrow keys');
+        await hex.fill(color.toUpperCase());
+        await hex.fill('#oops');
+        assert.equal(await hex.getAttribute('aria-invalid'), 'true');
+        await swatch.focus();
+        assert.equal(await hex.inputValue(), color, 'invalid HEX restores the last valid color on blur');
+        assert.equal(await swatch.getAttribute('aria-expanded'), 'true');
+        await swatch.press('Escape');
+        assert.equal(await palette.isVisible(), false);
+        assert.equal(await swatch.evaluate(el => document.activeElement === el), true);
+        assert.equal(await control.inputValue(), color);
+        await page.waitForFunction(([prefix, key, color]) => {
+          const profile = JSON.parse(localStorage.getItem('saved')).subtitleAppearanceSites['watch.example.test'];
+          return (prefix ? profile.secondaryAppearance[key] : profile[key]) === color;
+        }, [prefix, key, color]);
+      }
+    }
+    let saved = await page.evaluate(() => JSON.parse(localStorage.getItem('saved')));
+    assert.equal(saved.subtitleAppearance.color, '#ffffff');
+    assert.equal(saved.subtitleAppearanceSites['watch.example.test'].color, '#df2357');
+    assert.equal(saved.subtitleAppearanceSites['other.example.test'].color, '#abcdef');
+    assert.equal(await page.locator('.preview').evaluate(el => getComputedStyle(el).color), 'rgb(223, 35, 87)');
+    await page.reload();
+    await page.locator('#appearance-color').waitFor();
+    assert.equal(await page.locator('#site-appearance').isChecked(), true);
+    assert.equal(await page.locator('#appearance-color').inputValue(), '#df2357');
+    await page.locator('#site-appearance').uncheck();
+    const globalColor = page.locator('#appearance-color');
+    await globalColor.fill('#40a070');
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('saved')).subtitleAppearance.color === '#40a070');
+    saved = await page.evaluate(() => JSON.parse(localStorage.getItem('saved')));
+    assert.equal(Object.hasOwn(saved.subtitleAppearanceSites, 'watch.example.test'), false);
+    await page.reload();
+    await page.locator('#appearance-color').waitFor();
+    assert.equal(await page.locator('#appearance-color').inputValue(), '#40a070');
+    assert.equal(await page.evaluate(() => window.windowCreateCalls), 0);
   } finally { await browser.close(); }
 });
 

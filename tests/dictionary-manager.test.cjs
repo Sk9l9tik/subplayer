@@ -12,11 +12,14 @@ async function setup(browser) {
   const page = await browser.newPage();
   await page.route('http://manager.test/**', async route => {
     const path = new URL(route.request().url()).pathname.slice(1);
-    await route.fulfill({ body: path ? await fs.readFile('extension/' + path) : '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="options.css"><link rel="stylesheet" href="dictionary-manager.css"><body><button id="manage-dictionaries">Manage dictionaries</button></body></html>', contentType: path.endsWith('.css') ? 'text/css' : 'text/html' });
+    await route.fulfill({ body: path ? await fs.readFile('extension/' + path) : '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="options.css"><link rel="stylesheet" href="dictionary-manager.css"><body><button id="manage-dictionaries">Manage dictionaries</button></body></html>', contentType: path.endsWith('.js') ? 'application/javascript' : path.endsWith('.css') ? 'text/css' : 'text/html' });
   });
   await page.addInitScript(() => {
     window.saved = {};
-    window.browser = { storage: { local: { set: async values => Object.assign(window.saved, values) } } };
+    window.browser = { storage: { local: {
+      get: async keys => Object.fromEntries((Array.isArray(keys) ? keys : [keys]).map(key => [key, window.saved[key]])),
+      set: async values => Object.assign(window.saved, values)
+    } } };
   });
   await page.goto('http://manager.test/');
   await load(page);
@@ -29,7 +32,7 @@ async function seed(page) {
   await page.evaluate(async () => {
     const D = SubplayerDictionary;
     await D.importEngHelperFiles([
-      new File(['book\tnoun\t\t\t\tbooks\tvolume\t\tA work.\nbooked\tverb\tbook\tsimple past of book\t\t\t\t\t\nzebra\tnoun\t\t\t\t\t\t\tAn animal.\n'], 'wiktionary.tsv'),
+      new File(['book\tnoun\t\t\t\tbooks\tvolume\t\tA work.\nbook\tverb\t\t\t\tbooking\treserve\t\tTo reserve.\nbooked\tverb\tbook\tsimple past of book\t\t\t\t\t\nzebra\tnoun\t\t\t\t\t\t\tAn animal.\n'], 'wiktionary.tsv'),
       new File(['book\tnoun\tA simple book.\tRead a book.\nbook\tverb\tTo reserve.\tI book a room.\nzebra\tnoun\tAn animal.\tA zebra walks.\n'], 'simple.tsv'),
       new File(['book\tnoun\tA1\nzebra\tnoun\tB1\n'], 'cefr.tsv'),
       new File(['book\t1\nzebra\t100\n'], 'frequency.tsv')
@@ -48,7 +51,13 @@ test('grouped sources migrate legacy dictionaries, preserve POS/lemmas, prioriti
     assert.equal((await page.evaluate(() => SubplayerDictionary.lookup('book', 'a book'))).definition, 'New definition.');
     assert.equal((await page.evaluate(() => SubplayerDictionary.lookup('zebra', 'a zebra'))).example, 'A zebra walks.');
     assert.equal((await page.evaluate(() => SubplayerDictionary.lookup('locals'))).definition, 'Legacy JSON');
-    assert.equal((await page.evaluate(() => SubplayerDictionary.lookup('booked', 'they booked'))).lemma, 'book');
+    const inflected = await page.evaluate(() => SubplayerDictionary.lookup('booked', 'they booked'));
+    assert.equal(inflected.lemma, 'book');
+    assert.equal(inflected.pos, 'verb');
+    assert.equal(inflected.definition, 'To reserve.', 'lower-priority matching POS is used when preferred source only contains a noun');
+    const cefr = await page.evaluate(() => SubplayerDictionary.importSource([new File(['book\tnoun\tC1\n'], 'preferred.tsv')], 'cefr'));
+    assert.equal((await page.evaluate(() => SubplayerDictionary.lookup('booked', 'they booked'))).level, 'C1', 'CEFR fallback uses the preferred source when no source has the requested POS');
+    await page.evaluate(id => SubplayerDictionary.removeSource(id), cefr);
     await page.evaluate(id => SubplayerDictionary.updateSource(id, { enabled: false }), high);
     assert.equal((await page.evaluate(() => SubplayerDictionary.lookup('book', 'a book'))).definition, 'A simple book.');
     const low = await page.evaluate(() => SubplayerDictionary.importSource([new File(['book\tnoun\tOther source.\tOther example.\n'], 'other.tsv')], 'simple'));
@@ -99,6 +108,8 @@ test('custom sources merge missing fields, preserve forms and native metadata, a
     book = await page.evaluate(() => SubplayerDictionary.lookup('book', 'a book'));
     assert.equal(book.translation, ''); assert.equal(book.definition, 'A simple book.');
     await assert.rejects(() => page.evaluate(id => SubplayerDictionary.updateSource(id, { priority: 1.5 }), id), /priority/);
+    await page.evaluate(() => SubplayerDictionary.importSource([new File(['[{"word":"zebra","forms":["alias"]},{"word":"alpha","forms":["alias"]}]'], 'aliases.json')], 'custom'));
+    assert.equal((await page.evaluate(() => SubplayerDictionary.lookup('alias'))).word, 'alpha', 'ambiguous aliases retain IndexedDB alphabetical headword precedence');
     await page.evaluate(id => SubplayerDictionary.removeSource(id), id);
     await page.evaluate(() => SubplayerDictionary.importFile(new File(['[{"word":"local","definition":"Replaced legacy"}]'], 'new.json')));
     assert.equal((await page.evaluate(() => SubplayerDictionary.lookup('local'))).definition, 'Replaced legacy');
@@ -135,6 +146,30 @@ test('managed restore replaces default text sources, retains independent sources
   } finally { await browser.close(); }
 });
 
+test('real options manager refreshes dictionary status and clears disabled sources', async () => {
+  const browser = await launch();
+  try {
+    const page = await setup(browser);
+    const errors = []; page.on('pageerror', error => errors.push(error.message));
+    await page.goto('http://manager.test/options.html');
+    await page.locator('#dictionary-status').filter({ hasText: 'No dictionary imported.' }).waitFor();
+    await page.locator('#manage-dictionaries').click();
+    await page.locator('#dictionary-manager fieldset:not([disabled])').waitFor();
+    await page.locator('#manager-dictionary-files').setInputFiles({ name: 'words.json', mimeType: 'application/json', buffer: Buffer.from('[{"word":"book","definition":"Options import"}]') });
+    await page.getByRole('button', { name: 'Import source', exact: true }).click();
+    await page.locator('#dictionary-status').filter({ hasText: 'Dictionaries: 1 entries' }).waitFor();
+    await page.getByRole('checkbox', { name: 'Enabled: words.json', exact: true }).uncheck();
+    await page.locator('#dictionary-status').filter({ hasText: 'Installed dictionaries are disabled.' }).waitFor();
+    assert.equal(await page.evaluate(() => SubplayerDictionary.lookup('book')), null);
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    assert.equal(await page.locator('#clear-dictionary').isEnabled(), true);
+    await page.locator('#clear-dictionary').click();
+    await page.locator('#dictionary-status').filter({ hasText: 'No dictionary imported.' }).waitFor();
+    assert.deepEqual(await page.evaluate(() => SubplayerDictionary.listSources()), []);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
 test('manager dialog imports independent groups, toggles, reorders, deletes, localizes and fits narrow screens', async () => {
   const browser = await launch();
   try {
@@ -159,12 +194,15 @@ test('manager dialog imports independent groups, toggles, reorders, deletes, loc
     await page.locator('#manager-dictionary-files').setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('bad') });
     await page.getByRole('button', { name: 'Import source', exact: true }).click();
     await page.locator('.dictionary-manager-message.error').waitFor();
+    assert.equal(await page.locator('.dictionary-manager-message').getAttribute('role'), 'alert');
+    assert.equal(await page.locator('.dictionary-manager-message').getAttribute('data-label'), 'Error');
     assert.equal((await page.evaluate(() => SubplayerDictionary.listSources())).length, 6);
     await page.setViewportSize({ width: 360, height: 640 });
     assert.equal(await page.locator('#dictionary-manager').evaluate(element => element.scrollWidth <= element.clientWidth), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.evaluate(() => { document.documentElement.lang = 'ru'; window.dispatchEvent(new CustomEvent('subplayer-language-change')); });
     await page.getByRole('heading', { name: 'Менеджер словарей', exact: true }).waitFor();
+    assert.equal(await page.locator('.dictionary-manager-message').getAttribute('data-label'), 'Ошибка');
     page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', { name: 'Удалить: <b>My source</b>', exact: true }).click();
     await page.waitForFunction(async () => (await SubplayerDictionary.listSources()).length === 5);

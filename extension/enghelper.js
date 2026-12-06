@@ -65,11 +65,9 @@
 
   async function rowsFor(blob, key) {
     if (Array.isArray(blob)) {
-      for (const source of blob) {
-        const rows = await rowsFor(source, key);
-        if (rows.length) return rows;
-      }
-      return [];
+      const rows = [];
+      for (const source of blob) rows.push(...await rowsFor(source, key));
+      return rows;
     }
     if (!blob || !key) return [];
     let low = 0, high = blob.size;
@@ -193,8 +191,10 @@
   }
 
   async function levelOf(bundle, word, pos) {
-    const rows = await rowsFor(bundle.files.cefr, word);
-    return rows.find(row => row.length > 2 && row[1] === pos)?.[2] || rows.map(row => row[2]).filter(Boolean).sort()[0] || "";
+    const sources = Array.isArray(bundle.files.cefr) ? bundle.files.cefr : [bundle.files.cefr];
+    const rows = [];
+    for (const source of sources) rows.push(await rowsFor(source, word));
+    return rows.flat().find(row => row.length > 2 && row[1] === pos)?.[2] || rows.map(source => source.map(row => row[2]).filter(Boolean).sort()[0]).find(Boolean) || "";
   }
 
   async function freeLookup(bundle, word) {

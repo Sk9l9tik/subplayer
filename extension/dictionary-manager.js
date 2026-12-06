@@ -13,7 +13,7 @@
     "Higher priority is searched first within each group; other sources are used when the word is missing. Custom JSON / TSV fields override native dictionaries.": "Внутри группы сначала используется больший приоритет; если слова нет, поиск продолжается в других источниках. Поля пользовательских JSON / TSV дополняют и переопределяют основные словари.",
     "Imports here add independent sources, not replacements. Supported: JSON, headered TSV, EngHelper TSV and StarDict files; Yomitan ZIP archives are not supported.": "Здесь импорт добавляет независимые источники, не заменяя остальные. Поддерживаются JSON, TSV с заголовками, TSV EngHelper и файлы StarDict; ZIP-архивы Yomitan не поддерживаются.",
     "Delete this dictionary source?": "Удалить этот источник словаря?", "Saved.": "Сохранено.", "Imported.": "Импортировано.",
-    "Working…": "Обработка…", "Could not update dictionaries.": "Не удалось обновить словари."
+    "Working…": "Обработка…", "Could not update dictionaries.": "Не удалось обновить словари.", "Error": "Ошибка"
   };
   const groups = { custom: "Custom JSON / TSV", wiktionary: "Wiktionary", simple: "Simple English", cefr: "CEFR", frequency: "Frequency", freedict: "FreeDict translations", audio: "Pronunciation index" };
   const t = value => document.documentElement.lang === "ru" ? labels[value] || value : value;
@@ -79,12 +79,12 @@
   }
   async function run(action, success = "Saved.") {
     if (busy) return;
-    busy = true; body.disabled = true; message.classList.remove("error"); message.textContent = t("Working…");
+    busy = true; body.disabled = true; message.classList.remove("error"); message.dataset.severity = "info"; message.dataset.label = ""; message.setAttribute("role", "status"); message.textContent = t("Working…");
     try {
       await action(); await refresh(); message.textContent = t(success);
       document.dispatchEvent(new CustomEvent("dictionarychange"));
     } catch (error) {
-      message.textContent = error.message || t("Could not update dictionaries."); message.classList.add("error");
+      message.textContent = error.message || t("Could not update dictionaries."); message.classList.add("error"); message.dataset.severity = "error"; message.dataset.label = t("Error"); message.setAttribute("role", "alert");
       await refresh().catch(() => {});
     } finally { busy = false; body.disabled = false; }
   }
@@ -102,6 +102,7 @@
     heading.textContent = t("Dictionary manager"); close.textContent = t("Close"); submit.textContent = t("Import source");
     explanation.textContent = t("Higher priority is searched first within each group; other sources are used when the word is missing. Custom JSON / TSV fields override native dictionaries.");
     formatHelp.textContent = t("Imports here add independent sources, not replacements. Supported: JSON, headered TSV, EngHelper TSV and StarDict files; Yomitan ZIP archives are not supported.");
+    if (message.dataset.severity === "error") message.dataset.label = t("Error");
     const captions = ["Dictionary group", "Source name (optional)", "Dictionary files"];
     [...form.children].filter(element => element.tagName === "LABEL").forEach((label, index) => { label.firstChild.textContent = t(captions[index]); });
     [...type.options].forEach(option => { option.textContent = t(groups[option.value]); });

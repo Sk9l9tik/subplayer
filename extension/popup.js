@@ -5,6 +5,7 @@
   const params = new URLSearchParams(location.search);
   const embedded = params.get("embedded") === "1" && window.frameElement;
   const sourceTab = params.get("tab");
+  let sourceTabId;
   if (embedded) {
     document.documentElement.classList.add("embedded");
     new ResizeObserver(() => { window.frameElement.style.height = Math.ceil(document.body.getBoundingClientRect().height) + "px"; }).observe(document.body);
@@ -23,7 +24,8 @@
   const siteScope = document.getElementById("site-appearance");
   const siteLabel = document.getElementById("appearance-site");
   const translations = {
-    "Automatic (site subtitles)": "Автоматически (субтитры сайта)",
+    "Automatic (site subtitles)": "Автоматически (субтитры сайта)", "Error": "Ошибка", "Warning": "Предупреждение",
+    "Choose color": "Выбрать цвет", "Color picker": "Палитра", "Hue": "Оттенок", "Saturation and brightness": "Насыщенность и яркость",
     "Could not save language": "Не удалось сохранить язык", "Enter a valid value.": "Введите допустимое значение.", "Value is outside the supported range.": "Значение вне допустимого диапазона.", "Subtitle Font Family must be 120 characters or fewer.": "Название шрифта должно содержать не более 120 символов.", "Unavailable on this page. Open a regular webpage and try again.": "Недоступно на этой странице. Откройте обычную веб-страницу и попробуйте снова.", "No active tab is available.": "Нет активной вкладки.", "No video player responded.": "Видеоплеер не ответил.",
     "Settings": "Настройки", "Subtitle appearance": "Внешний вид субтитров", "Dictionary, translation & Anki / Словари, перевод и Anki": "Словари, перевод и Anki", "Language": "Язык", "Settings language": "Язык настроек", "Save appearance for this website": "Сохранять оформление для этого сайта", "Site-specific appearance enabled": "Индивидуальное оформление включено", "Using global appearance": "Используется общее оформление", "No website available; site-specific appearance is unavailable.": "Сайт недоступен; индивидуальное оформление недоступно.", "APPEARANCE": "ВНЕШНИЙ ВИД", "LIVE PREVIEW": "ПРЕДПРОСМОТР", "SAMPLE CAPTION": "ПРИМЕР СУБТИТРОВ", "Changes update as you edit": "Изменения применяются сразу", "Player actions": "Действия плеера", "Toggle subtitles": "Включить/выключить субтитры", "Player controls": "Настройки плеера", "MAKE IT YOURS": "НАСТРОЙТЕ ПОД СЕБЯ", "Appearance": "Внешний вид", "Reset": "Сбросить", "Second subtitles appear only when the site exposes that language. No automatic translation.": "Вторые субтитры доступны, только если сайт предоставляет этот язык. Автоматического перевода нет.",
     "Languages": "Языки", "Styling and Hover": "Стиль и наведение", "Layout": "Расположение", "Typography": "Типографика", "Second subtitle appearance": "Внешний вид вторых субтитров", "Second subtitle color": "Цвет вторых субтитров", "Second subtitle outline color": "Цвет обводки вторых субтитров", "Second subtitle outline thickness": "Толщина обводки вторых субтитров", "Second subtitle shadow color": "Цвет тени вторых субтитров", "Second subtitle shadow thickness": "Толщина тени вторых субтитров", "Second subtitle background color": "Цвет фона вторых субтитров", "Second subtitle background opacity": "Непрозрачность фона вторых субтитров", "Second subtitle blur": "Размытие вторых субтитров", "Second subtitle text alignment": "Выравнивание вторых субтитров", "Second subtitle size": "Размер вторых субтитров", "Second subtitle font thickness": "Толщина шрифта вторых субтитров", "Second subtitle font family": "Шрифт вторых субтитров", "Second subtitle line height": "Высота строки вторых субтитров", "Second subtitle letter spacing": "Межбуквенный интервал вторых субтитров", "Second subtitle italic": "Курсив вторых субтитров", "Second subtitle language": "Второй язык субтитров", "Off": "Выкл.", "Russian": "Русский", "English": "Английский", "Spanish": "Испанский", "French": "Французский", "German": "Немецкий", "Italian": "Итальянский", "Portuguese": "Португальский", "Japanese": "Японский", "Korean": "Корейский", "Chinese": "Китайский", "Ukrainian": "Украинский", "Arabic": "Арабский", "Turkish": "Турецкий", "Polish": "Польский", "Subtitle Color": "Цвет субтитров", "Subtitle Outline Color": "Цвет обводки субтитров", "Subtitle Outline Thickness": "Толщина обводки субтитров", "Subtitle Shadow Color": "Цвет тени субтитров", "Subtitle Shadow Thickness": "Толщина тени субтитров", "Subtitle Background Color": "Цвет фона субтитров", "Subtitle Background Opacity": "Непрозрачность фона субтитров", "Subtitle blur": "Размытие субтитров", "Subtitle Alignment": "Расположение субтитров", "Bottom": "Снизу", "Top": "Сверху", "Subtitle Text Alignment": "Выравнивание текста субтитров", "Left": "Слева", "Center": "По центру", "Right": "Справа", "Subtitle position offset from bottom": "Смещение от нижнего края", "Subtitle position offset from top": "Смещение от верхнего края", "Subtitle left offset": "Смещение слева", "Subtitle right offset": "Смещение справа", "Subtitles Width (%)": "Ширина субтитров (%)", "Subtitle Size": "Размер субтитров", "Subtitle Font Thickness": "Толщина шрифта субтитров", "Subtitle Font Family": "Шрифт субтитров", "Line height": "Высота строки", "Letter spacing": "Межбуквенный интервал", "Italic": "Курсив", "Appearance saved": "Внешний вид сохранён", "Saving…": "Сохранение…", "Saving defaults…": "Сохранение настроек по умолчанию…", "Default appearance saved": "Настройки внешнего вида сброшены", "Appearance controls are unavailable.": "Настройки внешнего вида недоступны.", "Could not save appearance": "Не удалось сохранить внешний вид", "Could not save defaults": "Не удалось сохранить настройки", "Could not load saved appearance": "Не удалось загрузить настройки", "Connecting to this tab…": "Подключение к этой вкладке…", "Sent to the current tab": "Отправлено в текущую вкладку", "Unavailable on this page. Open a regular webpage and try again.": "Недоступно на этой странице. Откройте обычную веб-страницу и попробуйте снова.", "No active tab is available.": "Нет активной вкладки.", "No video player responded.": "Видеоплеер не ответил."
@@ -76,8 +78,21 @@
   let globalSettings;
   let operation = 0;
   let initialized = false;
+  let openColorField;
 
-  function report(message, params = []) { status.textContent = [t(message), ...params].join(""); }
+  function closeColorPicker() {
+    if (!openColorField) return;
+    openColorField.palette.hidden = true;
+    openColorField.swatch.setAttribute("aria-expanded", "false");
+    openColorField = null;
+  }
+
+  function report(message, params = [], level = "info") {
+    status.textContent = [t(message), ...params].join("");
+    status.dataset.severity = level;
+    status.dataset.label = level === "error" ? t("Error") : level === "warning" ? t("Warning") : "";
+    status.setAttribute("role", level === "error" ? "alert" : "status");
+  }
   function translateStatic() {
     document.documentElement.lang = language;
     document.title = "Subplayer — " + t("Settings");
@@ -96,6 +111,13 @@
       field.label.textContent = t(field.definition.label);
       if (field.valueInput) field.valueInput.setAttribute("aria-label", t(field.definition.label) + (language === "ru" ? " — значение" : " value"));
       if (field.definition.options) field.definition.options.forEach(([, title], index) => { field.input.options[index].textContent = t(title); });
+      if (field.palette) {
+        field.swatch.setAttribute("aria-label", t("Choose color") + ": " + t(field.definition.label));
+        field.palette.setAttribute("aria-label", t("Color picker") + ": " + t(field.definition.label));
+        field.square.setAttribute("aria-label", t(field.definition.label) + " — " + t("Saturation and brightness"));
+        field.hue.setAttribute("aria-label", t(field.definition.label) + " — " + t("Hue"));
+        field.hexInput.setAttribute("aria-label", t(field.definition.label) + " — HEX");
+      }
     }
     document.querySelector(".preview").setAttribute("aria-label", language === "ru" ? "Предпросмотр субтитров" : "Live subtitle preview");
     siteScope.setAttribute("aria-label", t("Save appearance for this website"));
@@ -119,7 +141,10 @@
   }
   function updateSecondaryControls() {
     const section = controls.querySelector('[data-secondary-appearance="true"]');
-    if (section) section.hidden = settings.secondaryLanguage === "off";
+    if (section) {
+      section.hidden = settings.secondaryLanguage === "off";
+      if (section.hidden && openColorField && section.contains(openColorField.row)) closeColorPicker();
+    }
   }
   function saveAppearance() {
     if (siteScope.checked && hostname) {
@@ -139,7 +164,64 @@
     else input.type = definition.type;
     if (definition.type === "range") { input.min = definition.min; input.max = definition.max; input.step = definition.step; const valueInput = document.createElement("input"); valueInput.type = "number"; valueInput.id = input.id + "-value"; valueInput.min = definition.min; valueInput.max = definition.max; valueInput.step = definition.step; valueInput.setAttribute("aria-label", language === "ru" ? t(definition.label) + " — значение" : definition.label + " value"); wrap.append(input, valueInput); fields.set(definition.key, { input, valueInput, definition, label }); }
     else { if (definition.maxLength) input.maxLength = definition.maxLength; wrap.append(input); fields.set(definition.key, { input, definition, label }); }
-    row.append(label, wrap); return row;
+    row.append(label, wrap);
+    if (definition.type === "color") {
+      row.classList.add("color-field");
+      const field = fields.get(definition.key);
+      input.type = "text"; input.className = "color-hex"; input.maxLength = 7; input.placeholder = "#RRGGBB"; input.spellcheck = false; input.autocomplete = "off";
+      const swatch = document.createElement("button"); swatch.type = "button"; swatch.className = "color-swatch";
+      const palette = document.createElement("div"); palette.className = "color-picker"; palette.id = input.id + "-picker"; palette.hidden = true; palette.setAttribute("role", "group");
+      swatch.setAttribute("aria-controls", palette.id); swatch.setAttribute("aria-expanded", "false");
+      const square = document.createElement("div"); square.className = "color-square"; square.tabIndex = 0; square.setAttribute("role", "slider"); square.setAttribute("aria-valuemin", "0"); square.setAttribute("aria-valuemax", "100");
+      const cursor = document.createElement("span"); cursor.className = "color-cursor"; square.append(cursor);
+      const hueRow = document.createElement("div"); hueRow.className = "color-hue-row";
+      const sample = document.createElement("span"); sample.className = "color-sample";
+      const hue = document.createElement("input"); hue.type = "range"; hue.className = "color-hue"; hue.min = 0; hue.max = 360; hue.step = 1;
+      const hexLabel = document.createElement("label"); hexLabel.className = "color-hex-label";
+      const hexTitle = document.createElement("span"); hexTitle.textContent = "HEX"; hexLabel.append(hexTitle);
+      const hexInput = document.createElement("input"); hexInput.type = "text"; hexInput.className = "color-hex"; hexInput.maxLength = 7; hexInput.spellcheck = false; hexInput.autocomplete = "off";
+      hexLabel.append(hexInput); hueRow.append(sample, hue); palette.append(square, hueRow, hexLabel);
+      Object.assign(field, { swatch, palette, square, cursor, hue, sample, hexInput, row, hsv: [0, 0, 1] });
+      function pickColor() {
+        const [h, s, v] = field.hsv;
+        const channel = n => { const k = (n + h / 60) % 6; return Math.round(255 * (v - v * s * Math.max(0, Math.min(k, 4 - k, 1)))).toString(16).padStart(2, "0"); };
+        input.value = field.color = "#" + channel(5) + channel(3) + channel(1);
+        inputChanged(definition.key, input);
+      }
+      function pickPosition(event) {
+        const box = square.getBoundingClientRect();
+        field.hsv[1] = Math.max(0, Math.min(1, (event.clientX - box.left) / box.width));
+        field.hsv[2] = Math.max(0, Math.min(1, 1 - (event.clientY - box.top) / box.height));
+        pickColor();
+      }
+      square.addEventListener("pointerdown", event => {
+        if (event.button !== 0) return;
+        event.preventDefault(); square.focus(); square.setPointerCapture(event.pointerId); pickPosition(event);
+      });
+      square.addEventListener("pointermove", event => { if (square.hasPointerCapture(event.pointerId)) pickPosition(event); });
+      square.addEventListener("pointerup", event => { if (square.hasPointerCapture(event.pointerId)) square.releasePointerCapture(event.pointerId); });
+      square.addEventListener("keydown", event => {
+        if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+        event.preventDefault();
+        const index = event.key === "ArrowLeft" || event.key === "ArrowRight" ? 1 : 2;
+        const step = event.shiftKey ? 0.1 : 0.01;
+        field.hsv[index] = Math.max(0, Math.min(1, field.hsv[index] + (event.key === "ArrowRight" || event.key === "ArrowUp" ? step : -step)));
+        pickColor();
+      });
+      hue.addEventListener("input", () => { field.hsv[0] = Number(hue.value); pickColor(); });
+      hexInput.addEventListener("input", () => inputChanged(definition.key, hexInput));
+      hexInput.addEventListener("blur", () => { hexInput.value = settingValue(settings, definition.key); hexInput.removeAttribute("aria-invalid"); });
+      swatch.addEventListener("click", () => {
+        const wasOpen = openColorField === field;
+        closeColorPicker();
+        if (!wasOpen) {
+          openColorField = field; palette.hidden = false; swatch.setAttribute("aria-expanded", "true");
+          palette.scrollIntoView({ block: "nearest" });
+        }
+      });
+      wrap.prepend(swatch); row.append(palette);
+    }
+    return row;
   }
   function render() {
     let group, groupName;
@@ -155,6 +237,23 @@
       if (field.definition.type === "checkbox") field.input.checked = value;
       else if (field.input.value !== String(value)) field.input.value = value;
       if (field.valueInput && document.activeElement !== field.valueInput) field.valueInput.value = String(value);
+      if (field.palette) {
+        field.input.removeAttribute("aria-invalid");
+        field.swatch.style.backgroundColor = value;
+        if (field.color !== value) {
+          const [r, g, b] = [1, 3, 5].map(offset => parseInt(value.slice(offset, offset + 2), 16) / 255);
+          const max = Math.max(r, g, b), min = Math.min(r, g, b), delta = max - min;
+          const hue = delta ? 60 * (max === r ? ((g - b) / delta + 6) % 6 : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4) : field.hsv[0];
+          field.hsv = [hue, max ? delta / max : 0, max]; field.color = value;
+        }
+        const [h, s, v] = field.hsv;
+        field.hexInput.value = value; field.hexInput.removeAttribute("aria-invalid");
+        field.sample.style.backgroundColor = value; field.hue.value = h;
+        field.square.style.backgroundColor = `hsl(${h}, 100%, 50%)`;
+        field.square.setAttribute("aria-valuenow", Math.round(s * 100));
+        field.square.setAttribute("aria-valuetext", `${t("Saturation and brightness")}: ${Math.round(s * 100)}%, ${Math.round(v * 100)}%`);
+        field.cursor.style.left = s * 100 + "%"; field.cursor.style.top = (1 - v) * 100 + "%"; field.cursor.style.backgroundColor = value;
+      }
     }
     api.apply(preview, settings);
     preview.style.width = settings.width + "%";
@@ -188,7 +287,8 @@
   function parsed(field, source = field.input) {
     const { definition } = field;
     if (definition.type === "checkbox") return source.checked;
-    if (definition.type === "color" || definition.type === "select") return source.value;
+    if (definition.type === "color") return /^#[0-9a-f]{6}$/i.test(source.value) ? source.value.toLowerCase() : null;
+    if (definition.type === "select") return source.value;
     if (definition.type === "text") return source.value;
     if (source.value.trim() === "") return null;
     const value = Number(source.value);
@@ -197,15 +297,15 @@
   }
   function inputChanged(key, source) {
     const field = fields.get(key), value = parsed(field, source);
-    if (value === null) { source.setAttribute("aria-invalid", "true"); report("", [t(field.definition.label), ": ", t("Enter a valid value.")]); return; }
+    if (value === null) { source.setAttribute("aria-invalid", "true"); report("", [t(field.definition.label), ": ", t("Enter a valid value.")], "warning"); return; }
     source.removeAttribute("aria-invalid");
-    if (field.definition.type === "text" && value.length > 120) { report("Subtitle Font Family must be 120 characters or fewer."); return; }
+    if (field.definition.type === "text" && value.length > 120) { report("Subtitle Font Family must be 120 characters or fewer.", [], "warning"); return; }
     const candidate = api.normalize(withSetting(settings, key, value));
-    if (settingValue(candidate, key) !== value) { report("", [t(field.definition.label), ": ", t("Value is outside the supported range.")]); return; }
+    if (settingValue(candidate, key) !== value) { report("", [t(field.definition.label), ": ", t("Value is outside the supported range.")], "warning"); return; }
     settings = candidate;
     display(); updateSecondaryControls(); report("Saving…");
     const current = ++operation;
-    saveAppearance().then(() => { if (current === operation) report("Appearance saved"); }).catch(error => { if (current === operation) report("Could not save appearance", [": ", error.message || error]); });
+    saveAppearance().then(() => { if (current === operation) report("Appearance saved"); }).catch(error => { if (current === operation) report("Could not save appearance", [": ", error.message || error], "error"); });
   }
   async function action(message, closeOnSuccess) {
     report("Connecting to this tab…");
@@ -221,7 +321,7 @@
       }
       report("Sent to the current tab");
       if (closeOnSuccess && !embedded) window.close();
-    } catch (error) { report("Unavailable on this page. Open a regular webpage and try again.", [" (", t(error.message || String(error)), ")"]); }
+    } catch (error) { report("Unavailable on this page. Open a regular webpage and try again.", [" (", t(error.message || String(error)), ")"], "warning"); }
   }
   document.getElementById("toggle-subtitles").addEventListener("click", () => action({ action: "toggle" }, false));
   document.getElementById("player-controls").addEventListener("click", () => action({ action: "settings", open: true }, true));
@@ -237,7 +337,7 @@
       settings = api.normalize(globalSettings);
     }
     display(); updateSecondaryControls(); translateStatic(); report("Saving…");
-    browser.storage.local.set({ [SITES_KEY]: siteProfiles }).then(() => { if (current === operation) report("Appearance saved"); }).catch(error => { if (current === operation) report("Could not save appearance", [": ", error.message || error]); });
+    browser.storage.local.set({ [SITES_KEY]: siteProfiles }).then(() => { if (current === operation) report("Appearance saved"); }).catch(error => { if (current === operation) report("Could not save appearance", [": ", error.message || error], "error"); });
   });
   document.getElementById("reset").addEventListener("click", () => {
     if (!initialized) return;
@@ -246,10 +346,10 @@
     settings = api.normalize(api.defaults); display(); updateSecondaryControls();
     if (siteScope.checked && hostname) {
       siteProfiles = { ...siteProfiles, [hostname]: settings };
-      browser.storage.local.set({ [SITES_KEY]: siteProfiles }).then(() => { if (current === operation) report("Default appearance saved"); }).catch(error => { if (current === operation) report("Could not save defaults", [": ", error.message || error]); });
+      browser.storage.local.set({ [SITES_KEY]: siteProfiles }).then(() => { if (current === operation) report("Default appearance saved"); }).catch(error => { if (current === operation) report("Could not save defaults", [": ", error.message || error], "error"); });
     } else {
       globalSettings = settings;
-      browser.storage.local.set({ [KEY]: settings }).then(() => { if (current === operation) report("Default appearance saved"); }).catch(error => { if (current === operation) report("Could not save defaults", [": ", error.message || error]); });
+      browser.storage.local.set({ [KEY]: settings }).then(() => { if (current === operation) report("Default appearance saved"); }).catch(error => { if (current === operation) report("Could not save defaults", [": ", error.message || error], "error"); });
     }
   });
   function changedControl(event) {
@@ -266,24 +366,34 @@
   controls.addEventListener("focusout", event => {
     const id = event.target.id.replace("appearance-", "").replace(/-value$/, "");
     const field = fields.get(id);
-    if (field && event.target === field.valueInput) {
-      field.valueInput.value = String(settingValue(settings, id));
-      field.valueInput.removeAttribute("aria-invalid");
+    if (field && (event.target === field.valueInput || field.definition.type === "color")) {
+      event.target.value = String(settingValue(settings, id));
+      event.target.removeAttribute("aria-invalid");
     }
+  });
+  document.addEventListener("pointerdown", event => {
+    if (openColorField && !openColorField.row.contains(event.target)) closeColorPicker();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !openColorField) return;
+    event.preventDefault(); event.stopPropagation();
+    const swatch = openColorField.swatch;
+    closeColorPicker(); swatch.focus();
   });
   controls.addEventListener("change", changedControl);
   controls.addEventListener("keydown", event => { if (event.key === "Enter" && event.target.type === "number") { event.preventDefault(); changedControl(event); } });
   if (document.fonts) document.fonts.addEventListener("loadingdone", () => { if (initialized) display(); });
   setEnabled(false);
-  if (!api || !browser.storage || !browser.storage.local) { report("Appearance controls are unavailable."); return; }
+  if (!api || !browser.storage || !browser.storage.local) { report("Appearance controls are unavailable.", [], "error"); return; }
   const activeTab = browser.tabs ? currentTabs().catch(() => []) : Promise.resolve([]);
   Promise.all([browser.storage.local.get([KEY, SITES_KEY, LANGUAGE_KEY]), activeTab]).then(([result, tabs]) => {
     try { hostname = new URL(tabs[0] && tabs[0].url).hostname.toLowerCase().replace(/\.$/, ""); } catch (_) { hostname = ""; }
     language = result[LANGUAGE_KEY] === "ru" ? "ru" : "en";
-    if (tabs[0] && tabs[0].id !== undefined) document.querySelector(".options-link").href = "options.html?tab=" + tabs[0].id;
+    sourceTabId = tabs[0] && tabs[0].id;
+    if (sourceTabId !== undefined) document.querySelector(".options-link").href = "options.html?tab=" + sourceTabId;
     globalSettings = api.normalize(result[KEY] || api.defaults);
     siteProfiles = result[SITES_KEY] && typeof result[SITES_KEY] === "object" ? result[SITES_KEY] : {};
     siteScope.checked = !!(hostname && Object.prototype.hasOwnProperty.call(siteProfiles, hostname));
     settings = api.normalize(selectedAppearance()); initialized = true; render(); translateStatic(); display(); setEnabled(true);
-  }).catch(error => { report("Could not load saved appearance", [": ", error.message || error]); });
+  }).catch(error => { report("Could not load saved appearance", [": ", error.message || error], "error"); });
 })();
