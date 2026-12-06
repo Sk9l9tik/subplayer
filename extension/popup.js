@@ -153,7 +153,7 @@
     for (const [key, field] of fields) {
       const value = settingValue(settings, key);
       if (field.definition.type === "checkbox") field.input.checked = value;
-      else field.input.value = value;
+      else if (field.input.value !== String(value)) field.input.value = value;
       if (field.valueInput && document.activeElement !== field.valueInput) field.valueInput.value = String(value);
     }
     api.apply(preview, settings);

@@ -28,7 +28,8 @@ async function launch() {
     };
     window.SubplayerDictionary = {
       status: async () => structuredClone(window.dictionary),
-      importFile: async file => { window.dictionary = { name: file.name, count: 3 }; return structuredClone(window.dictionary); },
+      importFiles: async (files, type) => { window.importedNames = Array.from(files, file => file.name); window.importedType = type; window.dictionary = { name: files[0].name, count: 3 }; return structuredClone(window.dictionary); },
+      installDefaults: async progress => { progress('wiktionary.tsv + audio/index.tsv: 10 MiB'); window.dictionary = { name: 'Dictionaries', count: 6, files: [{ name: 'wiktionary.tsv', size: 1234 }, { name: 'audio/index.tsv', size: 500 }] }; return structuredClone(window.dictionary); },
       clear: async () => { window.dictionary = { name: '', count: 0 }; }
     };
   });
@@ -47,8 +48,8 @@ test('options load and save local settings without inventing an OpenRouter model
     assert.equal(await page.getByLabel('Deck').inputValue(), 'My Deck');
     assert.equal(await page.getByLabel('Note type').inputValue(), 'Basic');
     assert.equal(await page.locator('#dictionary-status').textContent(), 'Starter: 2 entries');
-    assert.match(await page.locator('#services .help').first().textContent(), /stored locally.*without encryption/i);
-    assert.match(await page.locator('#services .help').first().textContent(), /word and sentence are sent to OpenRouter/i);
+    assert.match(await page.locator('#services .help').nth(1).textContent(), /stored locally.*without encryption/i);
+    assert.match(await page.locator('#services .help').nth(1).textContent(), /Only pressing ↻.*word, sentence and recent translations to OpenRouter/i);
 
     await model.fill('provider/model-choice');
     await page.getByLabel('Deck').fill('Mining');
@@ -57,6 +58,24 @@ test('options load and save local settings without inventing an OpenRouter model
     assert.deepEqual(await page.evaluate(() => window.saved.enghelperSettings), {
       openRouterKey: 'old-key', openRouterModel: 'provider/model-choice', ankiDeck: 'Mining', ankiModel: 'Basic', ankiKey: 'anki-secret'
     });
+  } finally { await browser.close(); }
+});
+
+test('dictionary installation lists files and typed import forwards the selected type', async () => {
+  const { browser, page } = await launch();
+  try {
+    await page.locator('#install-dictionaries').click();
+    await page.locator('#status').filter({ hasText: 'Dictionaries installed.' }).waitFor();
+    assert.deepEqual(await page.locator('#dictionary-files li').allTextContents(), ['wiktionary.tsv — 0.00 MiB', 'audio/index.tsv — 0.00 MiB']);
+    assert.equal(await page.locator('#enghelper-folder').count(), 0);
+    await page.locator('#dictionary-type').selectOption('simple');
+    await page.locator('#dictionary-file').setInputFiles({ name: 'mine.tsv', mimeType: 'text/plain', buffer: Buffer.from('book\tnoun\tprinted work\n') });
+    await page.locator('#import-dictionary').click();
+    await page.locator('#status').filter({ hasText: 'Imported 3 entries from mine.tsv.' }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.importedNames), ['mine.tsv']);
+    assert.equal(await page.evaluate(() => window.importedType), 'simple');
+    assert.equal(await page.locator('#clear-dictionary').isEnabled(), true);
+    assert.match(await page.locator('#services .help').first().textContent(), /sent to Yandex.*even without an OpenRouter key/);
   } finally { await browser.close(); }
 });
 
@@ -238,8 +257,15 @@ test('settings use compact rows with a right-side preview that follows document 
     assert.ok(select.x > label.x && Math.abs(select.y + select.height / 2 - label.y - label.height / 2) < 2, 'general setting label and control share a row');
     assert.equal(await page.locator('.preview-card').evaluate(element => getComputedStyle(element).position), 'static');
     assert.equal(await page.locator('.save-bar').evaluate(element => getComputedStyle(element).position), 'static');
-    for (const width of [1440, 1280, 1100, 1024, 900, 820, 800, 540, 390, 320]) {
+    for (const width of [1440, 1280, 1120, 1100, 1024, 900, 820, 800, 540, 390, 320]) {
       await page.setViewportSize({ width, height: 740 });
+      await page.waitForFunction(() => {
+        const reference = document.querySelector('.appearance-editor .appearance').getBoundingClientRect();
+        return ['header', '#general', '#dictionaries', '#settings-form', '#anki', '#services'].every(selector => {
+          const bounds = document.querySelector(selector).getBoundingClientRect();
+          return Math.abs(bounds.left - reference.left) < 1 && Math.abs(bounds.right - reference.right) < 1;
+        });
+      });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `no horizontal overflow at ${width}px`);
       const bounds = await page.locator('#appearance-size-value').boundingBox();
       assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width, `controls fit at ${width}px`);

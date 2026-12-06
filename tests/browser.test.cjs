@@ -197,6 +197,7 @@ test('overlay: import, lookup, export edits, cue transitions, toggle and cleanup
         onMessage: { addListener(fn) { window.extensionMessage = fn; } },
         async sendMessage(request) {
           window.requests.push(request);
+          if (request.action === 'lookupPreview') return { ok: true, result: { definition: 'A test definition', translation: 'перевод', ipa: '/test/', level: 'B1' } };
           if (request.action === 'lookup') return { ok: true, result: { word: request.word, definition: 'A test definition', translation: 'перевод', sentenceTranslation: 'Предложение', ipa: '/test/', level: 'B1' } };
           const response = window.exportResponses.shift();
           if (response.reject) throw new Error(response.reject);
@@ -218,7 +219,8 @@ test('overlay: import, lookup, export edits, cue transitions, toggle and cleanup
     const dictionary = page.getByRole('dialog', { name: 'Dictionary', exact: true });
     await dictionary.waitFor();
     assert.equal(await page.evaluate(() => window.pauseCalls), 1, 'word click pauses playback');
-    await page.waitForFunction(() => window.requests.length === 1);
+    await page.waitForFunction(() => window.requests.some(request => request.action === 'lookup'));
+    assert.deepEqual(await page.evaluate(() => window.requests.map(request => request.action)), ['lookupPreview', 'lookup']);
     await dictionary.getByText('A test definition', { exact: true }).waitFor();
     await dictionary.getByText('перевод', { exact: true }).waitFor();
     await dictionary.getByText('/test/', { exact: true }).waitFor();

@@ -133,6 +133,48 @@ test('icon popup loads saved appearance, previews edits, persists, resets and se
   } finally { await browser.close(); }
 });
 
+test('Appearance color controls update the preview and persist on both settings surfaces', async () => {
+  const browser = await launch();
+  try {
+    for (const surface of ['popup.html', 'options.html']) {
+      const page = await browser.newPage();
+      await page.route('http://colors.test/**', async route => {
+        const file = new URL(route.request().url()).pathname.slice(1);
+        const contentType = file.endsWith('.js') ? 'application/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html';
+        await route.fulfill({ body: await fs.readFile('extension/' + file), contentType });
+      });
+      await page.addInitScript(() => {
+        window.saved = JSON.parse(sessionStorage.getItem('saved') || '{}');
+        window.browser = {
+          storage: { local: {
+            get: async () => window.saved,
+            set: async values => { Object.assign(window.saved, structuredClone(values)); sessionStorage.setItem('saved', JSON.stringify(window.saved)); }
+          } },
+          tabs: { query: async () => [] }
+        };
+      });
+      await page.goto('http://colors.test/' + surface);
+      const colors = { color: '#df2357', outlineColor: '#2f8c31', shadowColor: '#167ce9', backgroundColor: '#ab6912' };
+      for (const [key, color] of Object.entries(colors)) {
+        const control = page.locator('#appearance-' + key);
+        await control.fill(color);
+        await page.waitForFunction(([key, color]) => window.saved.subtitleAppearance?.[key] === color, [key, color]);
+        assert.equal(await control.inputValue(), color);
+      }
+      const preview = page.locator('.preview');
+      assert.equal(await preview.evaluate(el => getComputedStyle(el).color), 'rgb(223, 35, 87)');
+      assert.equal(await preview.evaluate(el => el.style.webkitTextStrokeColor), 'rgb(47, 140, 49)');
+      assert.match(await preview.evaluate(el => el.style.textShadow), /rgb\(22, 124, 233\)/);
+      assert.equal(await preview.evaluate(el => el.style.getPropertyValue('--subtitle-background')), 'rgba(171, 105, 18, 0.8)');
+      await page.reload();
+      await page.locator('#appearance-color').waitFor();
+      for (const [key, color] of Object.entries(colors)) assert.equal(await page.locator('#appearance-' + key).inputValue(), color);
+      assert.equal(await preview.evaluate(el => getComputedStyle(el).color), 'rgb(223, 35, 87)');
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
 test('stored appearance and storage changes update in-video captions without playback UI', async () => {
   const browser = await launch();
   try {
@@ -164,6 +206,9 @@ test('stored appearance and storage changes update in-video captions without pla
     assert.ok(extremeCaptionBox.x >= videoBox.x && extremeCaptionBox.x + extremeCaptionBox.width <= videoBox.x + videoBox.width, `extreme insets do not overflow video: ${JSON.stringify({ extremeCaptionBox, videoBox })}`);
     await page.evaluate(() => window.storageChanged({ subtitleAppearance: { newValue: { color: '#ff3388', size: 28, bottomOffset: 17, backgroundOpacity: 0.5, blur: true, textAlignment: 'right' } } }, 'local'));
     assert.equal(await caption.evaluate(el => getComputedStyle(el).color), 'rgb(255, 51, 136)');
+    const hoveredWord = caption.locator('.word').first();
+    await hoveredWord.evaluate(el => el.classList.add('selected'));
+    assert.equal(await hoveredWord.evaluate(el => getComputedStyle(el).color), 'rgb(255, 51, 136)', 'hovered subtitle words keep the configured subtitle color');
     assert.equal(await caption.evaluate(el => el.style.fontSize), '28px');
     assert.equal(await caption.evaluate(el => el.style.bottom), '17px');
     assert.equal(await caption.evaluate(el => el.style.top), '');

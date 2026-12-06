@@ -1,15 +1,17 @@
 "use strict";
 
-const ACTIONS = new Set(["lookup", "export", "status"]);
+const ACTIONS = new Set(["lookup", "lookupPreview", "retranslate", "export", "status"]);
 let pending = 0;
 let generation = 0;
 const lookups = new Map();
+const dictionaryEntries = new Map();
 const bytes = value => new TextEncoder().encode(value).length;
 
 browser.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && (changes.enghelperSettings || changes.dictionaryRevision)) {
     generation++;
     lookups.clear();
+    dictionaryEntries.clear();
   }
 });
 
@@ -22,6 +24,17 @@ function validate(message) {
   }
   if (!message.word?.trim()) throw new Error("Word is required.");
   if (message.tags !== undefined && (!Array.isArray(message.tags) || message.tags.length > 32 || message.tags.some(tag => typeof tag !== "string" || bytes(tag) > 128))) throw new Error("Invalid tags.");
+  if (message.previousTranslations !== undefined && (!Array.isArray(message.previousTranslations) || message.previousTranslations.length > 3 || message.previousTranslations.some(text => typeof text !== "string" || bytes(text) > 32768))) throw new Error("Invalid previous translations.");
+}
+
+async function dictionaryEntry(word, sentence) {
+  const key = JSON.stringify([word, sentence]);
+  if (dictionaryEntries.has(key)) return dictionaryEntries.get(key);
+  const entry = SubplayerDictionary.lookup(word, sentence);
+  dictionaryEntries.set(key, entry);
+  if (dictionaryEntries.size > 32) dictionaryEntries.delete(dictionaryEntries.keys().next().value);
+  try { return await entry; }
+  catch (error) { dictionaryEntries.delete(key); throw error; }
 }
 
 async function dispatch(message) {
@@ -33,10 +46,12 @@ async function dispatch(message) {
     try { available = (await SubplayerAnki.status(config)).available === true; }
     catch (error) { warning = error.message; }
     return { lookup: true, export: available, dictionariesAvailable: dictionary.count > 0, dictionary,
-      translationConfigured: !!(config.openRouterKey && config.openRouterModel),
+      translationConfigured: true,
       exportAudioFields: ["ExpressionAudio", "SentenceAudio"], warning };
   }
-  const entry = await SubplayerDictionary.lookup(message.word);
+  const entry = await dictionaryEntry(message.word, message.sentence || "");
+  if (message.action === "lookupPreview") return SubplayerLookup.localResult(message, entry);
+  if (message.action === "retranslate") return SubplayerLookup.retranslate(message, entry, config);
   return message.action === "lookup"
     ? SubplayerLookup.lookup(message, entry, config)
     : SubplayerAnki.exportNote(message, entry, config);

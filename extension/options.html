@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title data-i18n="Subplayer — Settings">Subplayer — Settings</title>
   <link rel="stylesheet" href="options.css">
+  <script src="freedict.js" defer></script>
+  <script src="enghelper.js" defer></script>
+  <script src="vendor/xz.js" defer></script>
+  <script src="dictionary-install.js" defer></script>
   <script src="dictionary.js" defer></script>
   <script src="options.js" defer></script>
 </head>
@@ -50,14 +54,32 @@
 
     <section id="dictionaries" aria-labelledby="dictionary-heading" tabindex="-1">
       <h2 id="dictionary-heading" data-i18n="Dictionaries">Dictionaries</h2>
-      <p class="help" data-i18n="Import one JSON or TSV dictionary file. Importing replaces the current local dictionary.">Import one JSON or TSV dictionary file. Importing replaces the current local dictionary.</p>
+      <p class="help" data-i18n="Import dictionaries from files. Only the selected type is replaced; other installed dictionaries are kept.">Import dictionaries from files. Only the selected type is replaced; other installed dictionaries are kept.</p>
+      <label for="dictionary-type" data-i18n="Dictionary type">Dictionary type</label>
+      <select id="dictionary-type">
+        <option value="auto" data-i18n="Detect from filename / JSON or TSV">Detect from filename / JSON or TSV</option>
+        <option value="wiktionary">Wiktionary (wiktionary.tsv)</option>
+        <option value="simple">Simple English (simple.tsv)</option>
+        <option value="cefr">CEFR (cefr.tsv)</option>
+        <option value="frequency" data-i18n="Frequency (frequency.tsv)">Frequency (frequency.tsv)</option>
+        <option value="audio" data-i18n="Pronunciations (audio/index.tsv)">Pronunciations (audio/index.tsv)</option>
+        <option value="freedict">FreeDict (eng-rus.ifo + .idx/.idx.gz + .dict)</option>
+      </select>
       <label for="dictionary-file" data-i18n="Dictionary file">Dictionary file</label>
-      <input id="dictionary-file" type="file" accept=".json,.tsv,application/json,text/tab-separated-values,text/plain">
+      <input id="dictionary-file" type="file" multiple accept=".json,.tsv,.ifo,.idx,.gz,.dict,application/json,text/tab-separated-values,text/plain">
       <div class="actions">
         <button id="import-dictionary" type="button" data-i18n="Import dictionary">Import dictionary</button>
         <button id="clear-dictionary" type="button" class="secondary" data-i18n="Clear dictionary">Clear dictionary</button>
       </div>
+      <h3 data-i18n="Install dictionaries">Install dictionaries</h3>
+      <p class="help" data-i18n="Download the complete EngHelper set: FreeDict, Wiktionary, Simple English, CEFR, frequency and pronunciation index. The English dump is about 3.3 GB; keep this tab open. Reinstalling restores the original dictionaries and removes custom overrides. MP3 pronunciations are downloaded on demand.">Download the complete EngHelper set: FreeDict, Wiktionary, Simple English, CEFR, frequency and pronunciation index. The English dump is about 3.3 GB; keep this tab open. Reinstalling restores the original dictionaries and removes custom overrides. MP3 pronunciations are downloaded on demand.</p>
+      <div class="actions">
+        <button id="install-dictionaries" type="button" data-i18n="Install / restore dictionaries">Install / restore dictionaries</button>
+        <button id="cancel-install" type="button" class="secondary" data-i18n="Cancel" hidden>Cancel</button>
+      </div>
+      <p id="install-progress" class="help" role="status"></p>
       <p id="dictionary-status" class="help" aria-live="polite"></p>
+      <ul id="dictionary-files" class="help"></ul>
     </section>
 
     <form id="settings-form">
@@ -74,12 +96,14 @@
 
         <section id="services" aria-labelledby="services-heading" tabindex="-1">
           <h2 id="services-heading" data-i18n="Services">Services</h2>
+          <p class="help" data-i18n="Sentence context is sent to Yandex for English–Russian translation, even without an OpenRouter key.">Sentence context is sent to Yandex for English–Russian translation, even without an OpenRouter key.</p>
           <h3 data-i18n="OpenRouter translation">OpenRouter translation</h3>
           <label for="openrouter-key" data-i18n="OpenRouter API key">OpenRouter API key</label>
           <input id="openrouter-key" name="openRouterKey" type="password" autocomplete="off" spellcheck="false">
-          <p class="help" data-i18n="The key is stored locally in your browser profile without encryption. When configured, the selected word and sentence are sent to OpenRouter for lookup.">The key is stored locally in your browser profile without encryption. When configured, the selected word and sentence are sent to OpenRouter for lookup.</p>
+          <p class="help" data-i18n="The key is stored locally in your browser profile without encryption. Only pressing ↻ sends the selected word, sentence and recent translations to OpenRouter; normal lookup uses dictionaries and Yandex.">The key is stored locally in your browser profile without encryption. Only pressing ↻ sends the selected word, sentence and recent translations to OpenRouter; normal lookup uses dictionaries and Yandex.</p>
           <label for="openrouter-model" data-i18n="OpenRouter model">OpenRouter model</label>
           <input id="openrouter-model" name="openRouterModel" type="text" autocomplete="off" placeholder="Enter a model ID" data-i18n-placeholder="Enter a model ID">
+          <p class="help" data-i18n="Separate fallback model IDs with semicolons (;).">Separate fallback model IDs with semicolons (;).</p>
           <h3 data-i18n="Connection status">Connection status</h3>
           <p class="help" data-i18n="Check AnkiConnect availability, local dictionary status, and translation settings.">Check AnkiConnect availability, local dictionary status, and translation settings.</p>
           <button id="test-connection" type="button" data-i18n="Check services">Check services</button>

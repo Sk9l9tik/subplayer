@@ -11,7 +11,7 @@ body { display: grid; grid-template-columns: 200px minmax(0, 1fr); margin: 0; ba
 main { width: min(1080px, calc(100% - 48px)); min-width: 0; margin: 22px auto; padding-bottom: max(48px, calc(100vh - 40px)); }
 header { margin-bottom: 18px; border-bottom: 1px solid #29272d; }
 section { margin-top: 18px; padding: 14px 16px; border: 1px solid #39353e; border-radius: 5px; background: #17161b; scroll-margin-top: 20px; }
-#dictionaries, #settings-form { max-width: 680px; }
+header, #general, #dictionaries, #settings-form { width: calc(100% - 324px); }
 #general, #anki, #services { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 280px); align-items: center; gap: 10px 20px; }
 #general > h2, #anki > h2, #services > h2, #services > h3, #services > .help { grid-column: 1 / -1; }
 #general > label, #anki > label, #services > label { margin: 0; }
@@ -37,6 +37,7 @@ button.secondary { background: transparent; }
 button:disabled { opacity: .55; cursor: default; }
 #status { position: fixed; right: 20px; bottom: 16px; z-index: 2; max-width: min(560px, calc(100% - 40px)); margin: 0; padding: 10px 14px; border: 1px solid #39353e; border-radius: 6px; background: #211f24; color: #f3f1f4; box-shadow: 0 4px 16px #0006; }
 #status:empty { display: none; }
+#dictionary-files { padding-left: 20px; overflow-wrap: anywhere; }
 #appearance { padding: 0; border: 0; background: transparent; }
 .appearance-editor { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px 24px; align-items: start; }
 .appearance-editor .preview-card { min-width: 0; margin: 0; padding: 12px; border: 1px solid #39353e; border-radius: 6px; background: #151419; }
@@ -66,6 +67,7 @@ button:disabled { opacity: .55; cursor: default; }
 .appearance-editor .toggle .field-control { justify-content: end; }
 .appearance-editor #appearance-status { grid-column: 1 / -1; min-height: 18px; margin: 0; color: #d4d4dc; font-size: 12px; }
 @media (max-width: 1100px) {
+  header, #general, #dictionaries, #settings-form { width: 100%; }
   .appearance-editor { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 800px) {

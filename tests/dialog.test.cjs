@@ -2,6 +2,70 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { chromium, firefox } = require('playwright');
 
+test('OpenRouter retry replaces only sentence translation, retains alternatives and reaches Anki export', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 650 } });
+    await page.setContent('<video style="width:640px;height:360px"></video>');
+    await page.evaluate(() => {
+      window.requests = []; window.retryResolvers = [];
+      const video = document.querySelector('video'); video.pause = () => {}; video.play = () => Promise.resolve();
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage(request) {
+        window.requests.push(request);
+        if (request.action === 'retranslate') return new Promise(resolve => window.retryResolvers.push(resolve));
+        return Promise.resolve({ ok: true, result: { definition: 'local definition', translation: 'слово',
+          sentenceTranslation: 'Первый перевод слова.', alignedSentence: 'слова', components: [{ part: 'foundation', meaning: 'a base' }] } });
+      } } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.locator('input[type=file]').setInputFiles({ name: 'retry.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\nSelected word.\n') });
+    await page.getByRole('button', { name: 'Selected', exact: true }).click();
+    const card = page.getByRole('dialog', { name: 'Dictionary', exact: true });
+    const retry = card.getByRole('button', { name: 'Translate again with OpenRouter', exact: true });
+    await card.getByText('Первый перевод слова.', { exact: true }).waitFor();
+    for (const width of [800, 360]) {
+      await page.setViewportSize({ width, height: 650 });
+      for (const text of ['Первый перевод слова.', 'Длинный перевод контекста, который занимает несколько строк и оставляет кнопку повторного перевода справа в самом низу.']) {
+        await card.locator('.sentence-translation').evaluate((node, text) => { node.textContent = text; }, text);
+        const layout = await card.evaluate(node => {
+          const row = node.querySelector('.sentence-translation-row'), text = row.querySelector('.sentence-translation'), button = row.querySelector('button');
+          return { row: row.getBoundingClientRect().toJSON(), text: text.getBoundingClientRect().toJSON(), button: button.getBoundingClientRect().toJSON(), clientWidth: node.clientWidth, scrollWidth: node.scrollWidth };
+        });
+        assert.ok(Math.abs(layout.button.right - layout.row.right) < 1, 'retry button stays at the right edge');
+        assert.ok(Math.abs(layout.button.bottom - layout.row.bottom) < 1, 'retry button stays at the bottom edge, including multiline translations');
+        assert.ok(layout.text.right <= layout.button.left - 7, 'translation does not overlap the retry button');
+        assert.ok(layout.scrollWidth <= layout.clientWidth, 'retry row does not cause horizontal scrolling');
+      }
+    }
+    await page.setViewportSize({ width: 800, height: 650 });
+    await card.locator('.sentence-translation').evaluate(node => { node.textContent = 'Первый перевод слова.'; });
+    await retry.click();
+    assert.equal(await retry.isDisabled(), true);
+    await page.evaluate(() => window.retryResolvers[0]({ ok: true, result: { sentenceTranslation: 'Другой вариант слова.', alignedSentence: 'слова' } }));
+    await card.getByText('Другой вариант слова.', { exact: true }).waitFor();
+    assert.equal(await card.locator('.sentence-translation mark').textContent(), 'слова');
+    assert.equal(await card.locator('.definition').textContent(), 'local definition');
+    assert.equal(await card.locator('.translation').textContent(), 'слово');
+    assert.equal(await card.locator('.component-part').textContent(), 'foundation');
+    const first = await page.evaluate(() => window.requests.find(request => request.action === 'retranslate'));
+    assert.deepEqual(first.previousTranslations, ['Первый перевод слова.']);
+    await retry.click();
+    await page.evaluate(() => window.retryResolvers[1]({ ok: false, error: 'OpenRouter unavailable' }));
+    await card.getByText('OpenRouter unavailable', { exact: true }).waitFor();
+    assert.equal(await card.locator('.sentence-translation').textContent(), 'Другой вариант слова.');
+    await retry.click();
+    await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+    await page.evaluate(() => window.retryResolvers[2]({ ok: true, result: { sentenceTranslation: 'Последний вариант слова.', alignedSentence: 'слова' } }));
+    await page.waitForFunction(input => input.value === 'Последний вариант слова.', await panel.locator('[name=sentenceTranslation]').elementHandle());
+    assert.equal(await panel.locator('[name=translation]').inputValue(), 'слово');
+    await panel.locator('summary').click();
+    assert.equal(await panel.locator('[name=definition]').inputValue(), 'local definition');
+  } finally { await browser.close(); }
+});
+
 test('secondary subtitle row uses its independent live appearance settings', async () => {
   const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
     ? await firefox.launch({ headless: true })
@@ -85,6 +149,7 @@ test('dictionary outside dismissal, lookup races, manual export, keyboard focus 
         onMessage: { addListener(fn) { window.extensionMessage = fn; } },
         sendMessage(request) {
           window.requests.push(request);
+          if (request.action === 'lookupPreview') return Promise.resolve({ ok: true, result: { definition: 'Local definition', translation: 'Быстрый перевод', components: [{ part: 'ste', meaning: 'succeed' }, { part: 'ad', meaning: 'after' }] } });
           return request.action === 'lookup' ? new Promise(resolve => window.resolvers.push(resolve)) : Promise.resolve({ ok: true });
         }
       } };
@@ -94,6 +159,8 @@ test('dictionary outside dismissal, lookup races, manual export, keyboard focus 
     await page.getByRole('button', { name: 'First', exact: true }).click();
     const dictionary = page.getByRole('dialog', { name: 'Dictionary', exact: true });
     await dictionary.waitFor();
+    await dictionary.getByText('Быстрый перевод', { exact: true }).waitFor();
+    assert.equal(await dictionary.getByText('Local definition', { exact: true }).count(), 1, 'local dictionary information appears before remote lookup completes');
     await page.keyboard.press('Shift+Tab');
     assert.equal(await dictionary.getByRole('button', { name: 'Close', exact: true }).evaluate(node => node.getRootNode().activeElement === node), true);
     await page.keyboard.press('Tab');
@@ -142,6 +209,23 @@ test('dictionary outside dismissal, lookup races, manual export, keyboard focus 
     assert.equal(await page.getByRole('dialog').count(), 0);
     assert.equal(await page.evaluate(() => window.pauseCalls), 2);
     assert.equal(await page.evaluate(() => window.playCalls), 0, 'closing dictionary/export must not restart playback');
+    await page.getByRole('button', { name: 'First', exact: true }).click();
+    const componentsDialog = page.getByRole('dialog', { name: 'Dictionary', exact: true });
+    await componentsDialog.waitFor();
+    await page.evaluate(() => window.resolvers[2]({ ok: true, result: { components: [{ part: 'foundation', meaning: 'The position or function of someone or something as taken on by a successor' }, { part: '-al', meaning: 'a suffix' }] } }));
+    const componentCards = componentsDialog.locator('.component');
+    await componentCards.nth(1).waitFor();
+    const rows = await componentCards.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
+    assert.ok(rows[1] > rows[0], 'components should be stacked vertically');
+    await page.setViewportSize({ width: 320, height: 650 });
+    const componentLayout = await componentsDialog.evaluate(node => {
+      const part = node.querySelector('.component-part');
+      return { scroll: node.scrollWidth > node.clientWidth, whiteSpace: getComputedStyle(part).whiteSpace,
+        height: part.getBoundingClientRect().height, lineHeight: parseFloat(getComputedStyle(part).lineHeight) };
+    });
+    assert.equal(componentLayout.scroll, false);
+    assert.equal(componentLayout.whiteSpace, 'nowrap');
+    assert.ok(componentLayout.height <= componentLayout.lineHeight + 1);
   } finally { await browser.close(); }
 });
 
@@ -214,7 +298,7 @@ test('dictionary card renders available metadata and omits absent optional detai
           inflection: '3rd person singular', example: 'The government acknowledged the need for more money.',
           synonyms: ['recognize', 'admit'], forms: ['acknowledge', 'acknowledged'], labels: ['transitive'],
           components: [{ part: 'knowledge', meaning: 'what is known' }],
-          glosses: ['признавать', 'подтверждать']
+          translations: ['подтверждать'], glosses: ['to accept as true']
         } };
       } } };
     });
@@ -230,9 +314,26 @@ test('dictionary card renders available metadata and omits absent optional detai
     assert.equal(await card.locator('.forms').count(), 0, 'EngHelper shows inflection in a chip, not a separate forms row');
     assert.equal(await card.locator('.component-part').textContent(), 'knowledge');
     assert.equal(await card.locator('.component-meaning').textContent(), 'what is known');
-    assert.equal(await card.locator('.translation').textContent(), 'признавать\nподтверждать');
+    assert.equal(await card.locator('.translation').evaluate(node => node.firstChild.textContent), 'признавать\nподтверждать');
+    assert.equal(await card.locator('.translation .sense-definition').textContent(), 'to accept as true');
+    for (const width of [800, 360]) {
+      await page.setViewportSize({ width, height: 650 });
+      const layout = await card.evaluate(node => {
+        const translation = node.querySelector('.translation'), definition = translation.querySelector('.sense-definition'), example = node.querySelector('.example');
+        return { translation: translation.getBoundingClientRect().toJSON(), example: example.getBoundingClientRect().toJSON(),
+          context: node.querySelector('.context').getBoundingClientRect().toJSON(), weight: getComputedStyle(translation).fontWeight,
+          definitionWeight: getComputedStyle(definition).fontWeight, exampleWeight: getComputedStyle(example).fontWeight,
+          overflow: node.scrollWidth > node.clientWidth };
+      });
+      assert.ok(Number(layout.weight) > Number(layout.definitionWeight), 'Russian translations stand out from English glosses');
+      assert.ok(Number(layout.weight) > Number(layout.exampleWeight), 'Russian translations stand out from usage examples');
+      assert.ok(layout.translation.bottom <= layout.example.top, 'usage examples appear below the translations');
+      assert.ok(layout.example.bottom <= layout.context.top, 'usage examples remain in Translations, before Context');
+      assert.equal(layout.overflow, false);
+    }
+    await page.setViewportSize({ width: 800, height: 650 });
     assert.equal(await card.locator('.sentence-translation').textContent(), 'Сандвейв подтверждает это.');
-    assert.deepEqual(await card.getByRole('button').allTextContents(), ['+ Anki', '×']);
+    assert.deepEqual(await card.getByRole('button').allTextContents(), ['+ Anki', '×', '↻']);
     assert.deepEqual(await card.evaluate(node => {
       const style = getComputedStyle(node);
       return { width: node.getBoundingClientRect().width, padding: style.padding, gap: style.gap,
@@ -249,6 +350,47 @@ test('dictionary card renders available metadata and omits absent optional detai
     assert.equal(await minimalCard.locator('.synonyms').textContent(), '');
     for (const selector of ['.example', '.synonyms', '.components', '.badges', '.sentence-translation']) {
       assert.equal(await minimalCard.locator(selector).isVisible(), false, selector + ' must not leave an empty row');
+    }
+  } finally { await browser.close(); }
+});
+
+test('primary translation stays highlighted above English senses and usage examples without duplication', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 360, height: 650 } });
+    await page.setContent('<video style="width:320px;height:180px"></video>');
+    await page.evaluate(() => {
+      window.translatedSense = false;
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async () => ({ ok: true, result: {
+        translation: 'двигаться', pos: 'verb', example: 'We move through space.',
+        senses: window.translatedSense ? [{ translations: ['двигаться'], pos: 'verb' }] : [
+          { definition: 'To move through space (especially to or through a place).', translations: [], pos: 'verb' },
+          { definition: 'To move or travel through time.', translations: [], pos: 'verb' }
+        ]
+      } }) } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.locator('input[type=file]').setInputFiles({ name: 'translations.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\nMove through space.\n') });
+    for (const translated of [false, true]) {
+      await page.evaluate(value => { window.translatedSense = value; }, translated);
+      await page.getByRole('button', { name: 'Move', exact: true }).click();
+      const card = page.getByRole('dialog', { name: 'Dictionary', exact: true });
+      await card.getByText('We move through space.', { exact: true }).waitFor();
+      assert.deepEqual(await card.locator('.sense-translation').allTextContents(), ['двигаться']);
+      assert.equal(await card.locator('.sense-definition').count(), translated ? 0 : 2);
+      assert.equal(await card.locator('.sense').first().textContent(), 'двигаться');
+      const layout = await card.evaluate(node => {
+        const primary = node.querySelector('.sense-translation'), example = node.querySelector('.example');
+        return { primary: primary.getBoundingClientRect().toJSON(), example: example.getBoundingClientRect().toJSON(),
+          weight: getComputedStyle(primary).fontWeight, exampleWeight: getComputedStyle(example).fontWeight,
+          overflow: node.scrollWidth > node.clientWidth };
+      });
+      assert.ok(layout.primary.bottom <= layout.example.top);
+      assert.ok(Number(layout.weight) > Number(layout.exampleWeight));
+      assert.equal(layout.overflow, false);
+      await card.getByRole('button', { name: 'Close', exact: true }).click();
     }
   } finally { await browser.close(); }
 });
@@ -282,6 +424,9 @@ test('dictionary senses, level colors and translated context follow the EngHelpe
       const card = page.getByRole('dialog', { name: 'Dictionary', exact: true });
       await card.locator('.sense').first().waitFor();
       assert.deepEqual(await card.locator('.sense').allTextContents(), ['знать, понимать', 'знание noun', 'An untranslated definition.']);
+      assert.deepEqual(await card.locator('.sense-translation').allTextContents(), ['знать, понимать', 'знание']);
+      assert.equal(await card.locator('.sense-definition').textContent(), 'An untranslated definition.');
+      assert.ok(await card.locator('.sense-translation').first().evaluate(node => Number(getComputedStyle(node).fontWeight) > Number(getComputedStyle(node.closest('.translation').querySelector('.sense-definition')).fontWeight)));
       assert.equal(await card.locator('.sentence-translation mark').textContent(), '<b>знаю</b>');
       assert.equal(await card.locator('.component-part').textContent(), '<script>bad()</script>');
       assert.equal(await card.locator('script,img,b').count(), 0, 'lookup text must never become live HTML');
@@ -575,11 +720,15 @@ test('recording pauses and stops when the selected subtitle end boundary is reac
         start() { this.state = 'recording'; }
         stop() {
           window.stoppedAt = video.currentTime; this.state = 'inactive';
-          this.dispatchEvent(new MessageEvent('dataavailable', { data: new Blob([new Uint8Array([1])]) }));
+          this.dispatchEvent(new MessageEvent('dataavailable', { data: new Blob([new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x80, 0x18, 0x53, 0x80, 0x67, 0x80])]) }));
           this.dispatchEvent(new Event('stop'));
         }
       } });
-      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async () => ({ ok: true, result: {} }) } };
+      window.requests = [];
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async request => {
+        window.requests.push(request);
+        return { ok: true, result: { sentenceTranslation: 'Перевод предложения.' } };
+      } } };
     });
     for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
     await page.locator('input[type=file]').setInputFiles({ name: 'audio.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:02,000\nBefore.\n\n2\n00:00:02,000 --> 00:00:06,000\nTarget sentence.\n\n3\n00:00:06,000 --> 00:00:08,000\nAfter.\n') });
@@ -605,6 +754,7 @@ test('recording pauses and stops when the selected subtitle end boundary is reac
     assert.equal(await panel.getByRole('button', { name: 'Download audio', exact: true }).isDisabled(), true);
     await panel.getByRole('button', { name: 'Export', exact: true }).click();
     await panel.getByText('Record the selected audio range before exporting', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.requests.filter(request => request.action === 'export').length), 0, 'changing the range must invalidate recorded audio and block export');
   } finally { await browser.close(); }
 });
 

@@ -143,7 +143,10 @@ test('YouTube hover lookup does not chase fading player controls or repeatedly p
     await page.evaluate(() => {
       window.pauseCalls = 0; window.lookups = 0;
       document.querySelector('video').pause = () => { window.pauseCalls++; document.querySelector('.ytp-chrome-bottom').style.opacity = '0'; };
-      window.browser.runtime.sendMessage = async () => { window.lookups++; return { ok: true, result: { definition: 'A stable definition' } }; };
+      window.browser.runtime.sendMessage = async request => {
+        if (request.action === 'lookup') window.lookups++;
+        return { ok: true, result: { definition: 'A stable definition' } };
+      };
     });
     const word = page.getByRole('button', { name: 'Okay,', exact: true });
     await word.hover();

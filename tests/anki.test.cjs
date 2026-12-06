@@ -82,6 +82,23 @@ test('Anki export maps optional pronunciation, video audio and picture to separa
   assert.match(note.picture[0].filename, /^subplayer_[a-z0-9_-]+\.jpg$/i);
 });
 
+test('Anki exports indexed Wikimedia pronunciation on demand without changing captured sentence audio', async () => {
+  const { anki, calls } = setup();
+  const audioUrl = 'https://upload.wikimedia.org/wikipedia/commons/transcoded/a/ab/En-us-hello.ogg/En-us-hello.ogg.mp3';
+  const result = await anki.exportNote({ word: 'hello', videoAudio: webm }, { audioUrl });
+  assert.equal('warning' in result, false);
+  const audio = calls[0].payload.params.note.audio;
+  assert.equal(audio[0].url, audioUrl);
+  assert.deepEqual(audio[0].fields, ['ExpressionAudio']);
+  assert.equal(audio[1].data, webm);
+  assert.deepEqual(audio[1].fields, ['SentenceAudio']);
+  for (const url of ['http://upload.wikimedia.org/wikipedia/commons/a.mp3', 'https://upload.wikimedia.org.evil.test/wikipedia/commons/a.mp3', 'file:///etc/passwd', 'https://upload.wikimedia.org/wikipedia/commons/a.mp3?redirect=1']) {
+    const skipped = await anki.exportNote({ word: 'hello' }, { audioUrl: url });
+    assert.match(skipped.warning, /pronunciation unavailable/);
+    assert.equal('audio' in calls.at(-1).payload.params.note, false);
+  }
+});
+
 test('Anki export permits missing video capture and safely escapes unmatched sentence text', async () => {
   const { anki, calls } = setup();
   await anki.exportNote({ word: 'word', sentence: '<no match> ` ${x}', videoAudio: '', picture: '' });

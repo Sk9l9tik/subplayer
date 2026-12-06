@@ -77,6 +77,10 @@ test('live DOM captions show sentence text, update on pointer range changes, and
     assert.ok(layout.scrollWidth <= layout.clientWidth, 'vertical export panel should not overflow horizontally');
     assert.ok(layout.scrollHeight <= layout.clientHeight, `vertical export panel should fit at 800x650: ${JSON.stringify(layout)}`);
     await page.setViewportSize({ width: 360, height: 650 });
+    await page.waitForFunction(node => {
+      const box = node.getBoundingClientRect();
+      return box.x >= 12 && box.right <= 348;
+    }, await panel.elementHandle());
     const narrow = await panel.evaluate(node => ({ box: node.getBoundingClientRect().toJSON(), width: node.scrollWidth, clientWidth: node.clientWidth }));
     assert.ok(narrow.box.x >= 12 && narrow.box.right <= 348, 'export dialog fits the narrow viewport');
     assert.ok(narrow.width <= narrow.clientWidth, 'export dialog has no horizontal overflow');

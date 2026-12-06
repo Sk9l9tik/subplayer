@@ -12,8 +12,9 @@
       }
     }
   },
-  "permissions": ["activeTab", "storage", "https://openrouter.ai/*", "http://127.0.0.1:8765/*"],
-  "background": { "scripts": ["dictionary.js", "lookup.js", "anki.js", "background.js"], "persistent": false },
+  "permissions": ["activeTab", "storage", "unlimitedStorage", "https://openrouter.ai/*", "https://translate.yandex.net/*", "https://download.freedict.org/*", "https://kaikki.org/*", "https://raw.githubusercontent.com/*", "https://upload.wikimedia.org/*", "http://127.0.0.1:8765/*"],
+  "background": { "scripts": ["freedict.js", "enghelper.js", "dictionary.js", "lookup.js", "anki.js", "background.js"], "persistent": false },
+  "content_security_policy": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
   "options_ui": { "page": "options.html", "open_in_tab": true },
   "browser_action": { "default_title": "Subplayer settings", "default_popup": "popup.html" },
   "content_scripts": [{

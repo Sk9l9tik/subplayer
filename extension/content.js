@@ -32,7 +32,7 @@
     .caption-row{white-space:pre-line}
     .caption-line{background:var(--subtitle-background,rgba(0,0,0,.8));padding:var(--subtitle-line-padding,0px) 5px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
     .word{display:inline;border:0;border-radius:0;background:none;color:inherit;font:inherit;padding:0;cursor:pointer;pointer-events:auto;overflow-wrap:anywhere}
-    .word:hover,.word:focus-visible,.word.selected{background:#aaa32c88;color:#fff6a4;outline:1px solid #dbd16b}
+    .word:hover,.word:focus-visible,.word.selected{background:#aaa32c88;outline:1px solid #dbd16b}
     .bar{position:absolute;left:4px;bottom:4px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;background:#252528;border:1px solid #48484e;border-radius:7px;pointer-events:auto;overflow:auto}
     .button{color:#e9e9ed;background:#39393f;border:1px solid #505057;border-radius:5px;padding:6px 10px;cursor:pointer;font:inherit;white-space:nowrap}
     .button:hover{background:#4b4b54}.button:focus-visible{outline:2px solid #e6cb73;outline-offset:2px}.button:disabled{opacity:.5;cursor:wait}
@@ -45,9 +45,10 @@
     .hero{display:flex;align-items:center;gap:8px}.term{font-size:22px;font-weight:600;line-height:1.2;flex:1;color:#fff;overflow-wrap:anywhere;min-width:0}
     .menu .button{font-size:12px;padding:2px 8px;border-radius:4px}.menu .hero .button:not(.close){background:#34343c;border-color:#4a4a54}.close{font-size:18px!important;background:transparent;border:0;color:#b8b8c1;padding:2px 5px!important}
     .badges{display:flex;align-items:center;gap:4px;flex-wrap:wrap;color:#8a8a93;font-size:12px}.badge{height:16px;line-height:14px;padding:0 4px;background:#2e2e35;border:1px solid #3a3a42;border-radius:3px;color:#c8c8d0}.level{background:#9333ea;border-color:transparent;color:#fff;font-weight:600}.level[data-level=A]{background:#3f9d5a}.level[data-level=B]{background:#3b78c4}.ipa{color:#8a8a93;font-size:14px}.example{color:#b4b4be;font-size:14px}.synonyms{color:#8a8a93;font-size:14px}.synonyms span{font-style:italic}
-    .components{display:flex;flex-direction:column;gap:4px;padding-top:4px}.components-title{font-size:12px;color:#8a8a93}.component{display:flex;align-items:center;gap:10px;background:#2a2a30;border:1px solid #34343c;border-radius:6px;padding:4px 10px}.component-part{color:#cfe3ff;font-size:19px}.component-meaning{color:#c8c8d0;font-size:14px}
+    .components{padding-top:4px;min-width:0}.components-title{font-size:12px;color:#8a8a93}.components-list{display:flex;flex-direction:column;gap:4px;min-width:0}.component{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;min-width:0;background:#2a2a30;border:1px solid #34343c;border-radius:6px;padding:4px 10px}.component-part{flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;color:#cfe3ff;font-size:19px;white-space:nowrap;overflow-wrap:normal;word-break:normal}.component-meaning{flex:1 1 160px;min-width:0;color:#c8c8d0;font-size:14px;overflow-wrap:break-word}
+    .sentence-translation-row{display:flex;align-items:flex-end;gap:8px;min-width:0}.sentence-translation-row .sentence-translation{flex:1;min-width:0}.sentence-translation-row .button{flex:none;margin-left:auto}
     .section-title{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:400;color:#8a8a93;margin:4px 0 0}.section-title:after{content:'';height:1px;background:#44444c;flex:1}
-    .definition,.translation,.context,.sentence-translation{white-space:pre-wrap}.definition{font-size:16px;color:#e6e6e6}.translation{color:#c8c8d0}.sense+.sense{margin-top:6px}.sense-pos{color:#8a8a93;font-size:13px}.sentence-translation{color:#b8b8c0}.menu :is(.badges,.definition,.example,.synonyms,.components,.sentence-translation):empty{display:none}
+    .definition,.translation,.context,.sentence-translation{white-space:pre-wrap}.definition{font-size:16px;color:#e6e6e6}.translation{color:#c8c8d0;font-weight:600}.sense+.sense{margin-top:6px}.sense-definition{display:block;color:#b8b8c0;font-size:14px;font-weight:400}.sense-pos{color:#8a8a93;font-size:13px;font-weight:400}.sentence-translation{color:#b8b8c0}.menu :is(.badges,.definition,.example,.synonyms,.components,.sentence-translation):empty{display:none}
     mark{color:#e5c100;background:transparent;font-weight:600}
     .message{color:#bcbcca;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}.message:empty{display:none}.menu .message{margin-top:10px}
     .panel{width:min(480px,calc(100vw - 24px));max-height:calc(100vh - 24px);padding:15px;display:grid;grid-template-columns:minmax(0,1fr);gap:5px 0}.panel h2{grid-column:1/-1;font-size:18px;font-weight:500;margin:0 0 4px;color:#fff}
@@ -673,8 +674,34 @@
           recorder.addEventListener('stop', async () => {
             if (failed || disposed) return;
             try {
-              const blob = new Blob(chunks, { type: mime });
-              if (!blob.size) throw new Error('No audio was recorded');
+              const recording = new Blob(chunks, { type: mime });
+              if (!recording.size) throw new Error('No audio was recorded');
+              const media = new Uint8Array(await recording.arrayBuffer());
+              function vint(at, identifier = false) {
+                let length = 1, mask = 128;
+                while (length <= 8 && !(media[at] & mask)) { length++; mask >>= 1; }
+                if (length > 8 || at + length > media.length) throw new Error('Invalid recorded WebM');
+                let value = identifier ? media[at] : media[at] & (mask - 1);
+                for (let i = 1; i < length; i++) value = value * 256 + media[at + i];
+                return { length, value };
+              }
+              function markKeyframes(start, end) {
+                for (let at = start; at < end;) {
+                  const id = vint(at, true), size = vint(at + id.length);
+                  const payload = at + id.length + size.length, next = Math.min(end, payload + size.value);
+                  if (payload > end) throw new Error('Invalid recorded WebM');
+                  if (id.value === 0x18538067 || id.value === 0x1f43b675) markKeyframes(payload, next);
+                  else if (id.value === 0xa3) {
+                    const flags = payload + vint(payload).length + 2;
+                    if (flags >= next) throw new Error('Invalid recorded WebM');
+                    // Firefox omits audio keyframe flags; mpv then skips the first cluster in Anki.
+                    media[flags] |= 0x80;
+                  }
+                  at = next;
+                }
+              }
+              markKeyframes(0, media.length);
+              const blob = new Blob([media], { type: mime });
               const data = await new Promise((resolve, reject) => {
                 const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1]); reader.onerror = () => reject(new Error('Could not read recorded audio')); reader.readAsDataURL(blob);
               });
@@ -788,12 +815,57 @@
       contextLine.append(document.createTextNode(context.sentence.slice(0, at)), mark, document.createTextNode(context.sentence.slice(at + highlight.length)));
     } else contextLine.textContent = context.sentence;
     const sentenceTranslation = document.createElement('div'); sentenceTranslation.className = 'sentence-translation';
+    const retry = button('↻'); retry.title = 'Translate again with OpenRouter'; retry.setAttribute('aria-label', retry.title); retry.disabled = true;
+    const translationRow = document.createElement('div'); translationRow.className = 'sentence-translation-row'; translationRow.append(sentenceTranslation, retry);
     const message = document.createElement('div'); message.className = 'message'; message.setAttribute('role', 'status'); message.textContent = 'Looking up…';
-    menu.append(title, hero, badges, definition, example, synonyms, components, sectionTitle('Translations'), translation, sectionTitle('Context'), contextLine, sentenceTranslation, message);
+    menu.append(title, hero, badges, definition, synonyms, components, sectionTitle('Translations'), translation, example, sectionTitle('Context'), contextLine, translationRow, message);
     state.dialogReturn = anchor || state.shadow.activeElement || document.activeElement;
     mountDialog(state, menu);
     close.addEventListener('click', () => closeDialog(state));
-    const lookup = send({ action: 'lookup', word: context.word, sentence: context.sentence });
+    const preview = send({ action: 'lookupPreview', word: context.word, sentence: context.sentence });
+    let lookup = send({ action: 'lookup', word: context.word, sentence: context.sentence });
+    let lookupComplete = false;
+    const previousTranslations = [];
+    function showSentence(result) {
+      sentenceTranslation.textContent = String(result.sentenceTranslation || '').slice(0, MAX_TEXT);
+      const aligned = String(result.alignedSentence || result.translation || '').slice(0, MAX_TEXT);
+      const escaped = aligned.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const match = aligned && new RegExp('(^|[^\\p{L}\\p{N}])(' + escaped + ')(?=$|[^\\p{L}\\p{N}])', 'iu').exec(sentenceTranslation.textContent);
+      if (match) {
+        const text = sentenceTranslation.textContent, at = match.index + match[1].length;
+        const mark = document.createElement('mark'); mark.textContent = text.slice(at, at + match[2].length);
+        sentenceTranslation.replaceChildren(document.createTextNode(text.slice(0, at)), mark, document.createTextNode(text.slice(at + match[2].length)));
+      }
+    }
+    retry.addEventListener('click', () => {
+      if (retry.disabled) return;
+      if (sentenceTranslation.textContent) previousTranslations.push(sentenceTranslation.textContent);
+      if (previousTranslations.length > 3) previousTranslations.shift();
+      retry.disabled = true; message.textContent = 'Translating again…';
+      lookup = send({ action: 'retranslate', word: context.word, sentence: context.sentence, previousTranslations: [...previousTranslations] }).then(response => {
+        if (!response?.ok || !response.result) return response;
+        const result = { ...menu.lookupResult, sentenceTranslation: response.result.sentenceTranslation, alignedSentence: response.result.alignedSentence };
+        menu.lookupResult = Object.freeze(result);
+        return { ok: true, result };
+      });
+      lookup.then(response => {
+        if (state.disposed || state.dialog !== menu || state.lookupGeneration !== generation) return;
+        if (response?.ok && response.result) { showSentence(response.result); message.textContent = ''; }
+        else message.textContent = response?.error || 'Retranslation failed';
+        layoutDialog(state, menu);
+      }).catch(error => {
+        if (!state.disposed && state.dialog === menu) message.textContent = String(error.message || error).slice(0, MAX_TEXT);
+      }).finally(() => { retry.disabled = false; });
+    });
+    preview.then(response => {
+      if (lookupComplete || state.disposed || state.dialog !== menu || state.lookupGeneration !== generation || !response?.ok || !response.result) return;
+      const local = response.result;
+      menu.lookupResult = Object.freeze({ ...local });
+      definition.textContent = String(local.definition || '').slice(0, MAX_TEXT);
+      const localTranslations = [local.translation, ...(Array.isArray(local.senses) ? local.senses.flatMap(sense => sense.translations || []) : [])].filter(Boolean);
+      translation.textContent = [...new Set(localTranslations.map(value => String(value).slice(0, MAX_TEXT)))].join('\n');
+      layoutDialog(state, menu);
+    }).catch(() => {});
     anki.addEventListener('click', async () => {
       anki.disabled = true; anki.textContent = 'Loading subtitles…';
       if (!state.imported) await state.captionSource.whenCuesReady();
@@ -803,10 +875,12 @@
       openPanel(state, context, menu.lookupResult || {}, lookup);
     });
     lookup.then(response => {
+      lookupComplete = true;
       if (state.disposed || state.dialog !== menu || state.lookupGeneration !== generation) return;
       const result = response && response.ok && response.result && typeof response.result === 'object' ? response.result : null;
       if (!result) { message.textContent = response && response.error || 'Lookup failed; use + Anki to edit manually'; layoutDialog(state, menu); return; }
       menu.lookupResult = Object.freeze({ ...result }); badges.replaceChildren();
+      definition.replaceChildren(); example.replaceChildren(); synonyms.replaceChildren(); components.replaceChildren(); translation.replaceChildren();
       for (const [kind, value] of [['level', result.level], ['ipa', result.ipa], ['pos', result.pos], ['inflection', result.inflection], ...(Array.isArray(result.labels) ? result.labels.map(label => ['label', label]) : [])]) {
         if (!value) continue;
         const badge = document.createElement('span'); badge.className = kind === 'ipa' ? 'ipa' : 'badge ' + kind;
@@ -816,7 +890,7 @@
         badges.append(badge);
       }
       definition.textContent = String(result.definition || result.glosses?.[0] || '').slice(0, MAX_TEXT);
-      example.textContent = definition.textContent ? String(result.example || '').slice(0, MAX_TEXT) : '';
+      example.textContent = String(result.example || '').slice(0, MAX_TEXT);
       const synonymList = Array.isArray(result.synonyms) ? result.synonyms.filter(Boolean) : [];
       if (synonymList.length) {
         const list = document.createElement('span'); list.textContent = synonymList.map(value => String(value).slice(0, MAX_TEXT)).join(', ');
@@ -825,21 +899,30 @@
       const parts = Array.isArray(result.components) ? result.components.filter(part => part && part.part && part.meaning) : [];
       if (parts.length) {
         const caption = document.createElement('div'); caption.className = 'components-title'; caption.textContent = 'Components'; components.append(caption);
+        const list = document.createElement('div'); list.className = 'components-list'; components.append(list);
         for (const part of parts) {
           const card = document.createElement('div'); card.className = 'component';
           const name = document.createElement('span'); name.className = 'component-part'; name.textContent = String(part.part).slice(0, MAX_TEXT);
           const meaning = document.createElement('span'); meaning.className = 'component-meaning'; meaning.textContent = String(part.meaning).slice(0, MAX_TEXT);
-          card.append(name, meaning); components.append(card);
+          card.append(name, meaning); list.append(card);
         }
       }
       const senses = Array.isArray(result.senses) ? result.senses.filter(sense => sense && typeof sense === 'object') : [];
       if (senses.length) {
         const hasTranslations = sense => Array.isArray(sense.translations) && sense.translations.some(Boolean);
         const ordered = [...senses.filter(hasTranslations), ...senses.filter(sense => !hasTranslations(sense))].slice(0, 3);
+        const primary = String(result.translation || '').slice(0, MAX_TEXT);
+        if (primary && !ordered.some(sense => hasTranslations(sense) && sense.translations.includes(primary))) {
+          const row = document.createElement('div'); row.className = 'sense';
+          const text = document.createElement('span'); text.className = 'sense-translation'; text.textContent = primary;
+          row.append(text); translation.append(row);
+        }
         let previousPos = result.pos;
         for (const sense of ordered) {
           const row = document.createElement('div'); row.className = 'sense';
-          row.textContent = hasTranslations(sense) ? sense.translations.filter(Boolean).map(value => String(value).slice(0, MAX_TEXT)).join(', ') : String(sense.definition || '').slice(0, 140);
+          const text = document.createElement('span'); text.className = hasTranslations(sense) ? 'sense-translation' : 'sense-definition';
+          text.textContent = hasTranslations(sense) ? sense.translations.filter(Boolean).map(value => String(value).slice(0, MAX_TEXT)).join(', ') : String(sense.definition || '').slice(0, 140);
+          row.append(text);
           if (sense.pos && sense.pos !== previousPos) {
             const pos = document.createElement('span'); pos.className = 'sense-pos'; pos.textContent = ' ' + String(sense.pos).slice(0, MAX_TEXT); row.append(pos);
           }
@@ -848,22 +931,21 @@
       } else {
         const translations = Array.isArray(result.translations) ? result.translations.filter(Boolean) : [];
         const glosses = Array.isArray(result.glosses) ? result.glosses.filter(Boolean) : [];
-        const availableTranslations = [...new Set([result.translation, ...translations, ...glosses].filter(Boolean).map(value => String(value).slice(0, MAX_TEXT)))];
-        translation.textContent = availableTranslations.length ? availableTranslations.join('\n') : 'Not found in the dictionary';
+        const availableTranslations = [...new Set([result.translation, ...translations].filter(Boolean).map(value => String(value).slice(0, MAX_TEXT)))];
+        translation.textContent = availableTranslations.join('\n');
+        const definitions = [...new Set(glosses.map(value => String(value).slice(0, MAX_TEXT)))].filter(value => !availableTranslations.includes(value));
+        if (definitions.length || !availableTranslations.length) {
+          const text = document.createElement('span'); text.className = 'sense-definition';
+          text.textContent = definitions.length ? definitions.join('\n') : 'Not found in the dictionary'; translation.append(text);
+        }
       }
-      sentenceTranslation.textContent = String(result.sentenceTranslation || '').slice(0, MAX_TEXT);
-      const aligned = String(result.alignedSentence || result.translation || '').slice(0, MAX_TEXT);
-      const translatedAt = aligned ? sentenceTranslation.textContent.toLowerCase().indexOf(aligned.toLowerCase()) : -1;
-      if (translatedAt >= 0) {
-        const text = sentenceTranslation.textContent, mark = document.createElement('mark'); mark.textContent = text.slice(translatedAt, translatedAt + aligned.length);
-        sentenceTranslation.replaceChildren(document.createTextNode(text.slice(0, translatedAt)), mark, document.createTextNode(text.slice(translatedAt + aligned.length)));
-      }
+      showSentence(result);
       message.textContent = result.warning ? 'Warning: ' + String(result.warning).slice(0, MAX_TEXT) : '';
       layoutDialog(state, menu);
     }).catch(error => {
       if (state.disposed || state.dialog !== menu || state.lookupGeneration !== generation) return;
       message.textContent = String(error.message || error).slice(0, MAX_TEXT); layoutDialog(state, menu);
-    });
+    }).finally(() => { retry.disabled = !context.sentence.trim(); });
   }
   function openPanel(state, context, result, lookup) {
     state.lookupGeneration++;

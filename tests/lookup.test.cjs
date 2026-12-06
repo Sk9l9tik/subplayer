@@ -2,62 +2,201 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const crypto = require('node:crypto');
+
 function setup(fetch) {
-  const context = vm.createContext({ fetch, AbortController, setTimeout, clearTimeout });
+  const context = vm.createContext({ fetch, AbortController, setTimeout, clearTimeout, URLSearchParams, crypto: crypto.webcrypto });
   vm.runInContext(fs.readFileSync('extension/lookup.js', 'utf8'), context);
   return context.SubplayerLookup;
 }
-const config = { openRouterKey: 'secret', openRouterModel: 'provider/model' };
+const config = { openRouterKey: 'secret', openRouterModel: 'provider/first; provider/second' };
 const message = { word: 'hello', sentence: 'Say hello.' };
-const reply = answer => ({ ok: true, text: async () => JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }) });
+const yandexReply = (text = 'Скажи <b>привет</b>.') => ({ ok: true, text: async () => JSON.stringify({ code: 200, text: [text] }) });
+const routerReply = answer => ({ ok: true, text: async () => JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }) });
 
-test('local dictionary works without network or API key', async () => {
-  const api = setup(() => assert.fail('Must not contact OpenRouter'));
-  const result = await api.lookup(message, { definition: 'greeting', translation: 'привет', forms: ['hellos'] }, api.settings());
-  assert.equal(result.definition, 'greeting');
-  assert.equal(result.translation, 'привет');
-  assert.match(result.warning, /API key and model/);
-  assert.equal(result.forms[0], 'hellos');
-  const senses = await api.lookup(message, { senses: [{ definition: 'sense definition', translations: ['sense translation'] }] }, api.settings());
-  assert.equal(senses.definition, 'sense definition');
-  assert.equal(senses.translation, 'sense translation');
+function configured(api, value = config) { return api.settings(value); }
+
+test('local preview exposes dictionary fields without issuing translation requests', () => {
+  const api = setup(() => assert.fail('Preview must not call providers'));
+  const result = api.localResult(message, { glosses: ['local gloss'], senses: [{ translations: ['местный'], definition: 'sense' }], components: [{ part: 'ste', meaning: 'succeed' }] });
+  assert.equal(result.definition, 'local gloss');
+  assert.equal(result.translation, 'местный');
+  assert.equal(result.components[0].part, 'ste');
+  assert.equal(result.sentenceTranslation, '');
 });
 
-test('configured OpenRouter request sends selected context, keeps local definition, returns plain text', async () => {
-  let request;
+test('local dictionary fields remain authoritative while Yandex translates the sentence and marked word', async () => {
+  const calls = [];
   const api = setup(async (url, options) => {
-    request = { url, ...options };
-    return reply({ definition: 'remote definition', translation: 'привет', sentenceTranslation: 'Скажи привет.' });
+    calls.push({ url: String(url), options });
+    return yandexReply();
   });
-  const result = await api.lookup(message, { definition: 'local definition' }, config);
-  assert.equal(request.url, 'https://openrouter.ai/api/v1/chat/completions');
-  assert.equal(request.headers.Authorization, 'Bearer secret');
-  assert.equal(request.redirect, 'error');
-  assert.equal(request.credentials, 'omit');
-  const body = JSON.parse(request.body);
-  assert.equal(body.model, config.openRouterModel);
-  assert.deepEqual(JSON.parse(body.messages[1].content), message);
+  const result = await api.lookup(message, { definition: 'local definition', translation: 'локально', forms: ['hellos'] }, configured(api));
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /^https:\/\/translate\.yandex\.net\/api\/v1\/tr\.json\/translate\?/);
+  assert.equal(new URL(calls[0].url).searchParams.get('text'), 'Say <b>hello</b>.');
+  assert.equal(calls[0].options.credentials, 'omit');
   assert.equal(result.definition, 'local definition');
+  assert.equal(result.translation, 'локально');
+  assert.equal(result.alignedSentence, 'привет');
+  assert.equal(result.sentenceTranslation, 'Скажи привет.');
+  assert.equal(result.forms[0], 'hellos');
+  assert.equal(result.warning, '');
+});
+
+test('Yandex marked-word translation fills only absent local translation', async () => {
+  const api = setup(async () => yandexReply('Say <b>привет</b>.'));
+  const result = await api.lookup(message, { definition: 'hello greeting' }, configured(api));
   assert.equal(result.translation, 'привет');
+  assert.equal(result.sentenceTranslation, 'Say привет.');
+});
+
+test('explicit OpenRouter retry rotates semicolon models after failure and preserves local fields', async () => {
+  const requests = [];
+  const api = setup(async (url, options) => {
+    if (String(url).startsWith('https://translate.yandex.net/')) return { ok: false, status: 503, text: async () => '' };
+    const body = JSON.parse(options.body);
+    requests.push({ authorization: options.headers.Authorization, model: body.model, body });
+    if (body.model.endsWith('/first')) return { ok: false, status: 429, text: async () => '' };
+    return routerReply({ definition: 'remote definition', translation: 'удалённый перевод', sentenceTranslation: 'Скажи привет.', alignedSentence: 'привет' });
+  });
+  const result = await api.retranslate(message, { definition: 'local definition', translation: 'местный перевод' }, configured(api));
+  assert.deepEqual(requests.map(request => request.model), ['provider/first', 'provider/second']);
+  assert.ok(requests.every(request => request.authorization === 'Bearer secret'));
+  const body = requests[1].body;
+  assert.deepEqual(JSON.parse(body.messages[1].content).requested, ['sentenceTranslation', 'alignedSentence']);
+  assert.equal(result.definition, 'local definition');
+  assert.equal(result.translation, 'местный перевод');
   assert.equal(result.sentenceTranslation, 'Скажи привет.');
   assert.equal(result.warning, '');
 });
 
-test('remote failures and malformed fields retain local results with warnings', async () => {
-  for (const fetch of [async () => ({ ok: false, status: 401 }), async () => ({ ok: true, text: async () => 'not JSON' }), async () => reply({ definition: 'hello', translation: [], sentenceTranslation: 'bad' }), async () => reply({ definition: 'hello', translation: '', sentenceTranslation: '' }), async () => { throw new Error('Network unavailable'); }]) {
-    const result = await setup(fetch).lookup(message, { definition: 'local', translation: 'local ru' }, config);
-    assert.equal(result.definition, 'local');
-    assert.equal(result.translation, 'local ru');
-    assert.match(result.warning, /Translation unavailable/);
+test('OpenRouter rejects invalid replies and tries subsequent model', async () => {
+  const models = [];
+  const api = setup(async (url, options) => {
+    if (String(url).startsWith('https://translate.yandex.net/')) return { ok: false, status: 500, text: async () => '' };
+    const model = JSON.parse(options.body).model;
+    models.push(model);
+    return model.endsWith('/first')
+      ? routerReply({ definition: 'partial', translation: '', sentenceTranslation: '' })
+      : routerReply({ definition: 'valid definition', translation: 'привет', sentenceTranslation: 'Скажи привет.', alignedSentence: 'привет' });
+  });
+  const result = await api.retranslate(message, null, configured(api));
+  assert.deepEqual(models, ['provider/first', 'provider/second']);
+  assert.equal(result.definition, '');
+  assert.equal(result.sentenceTranslation, 'Скажи привет.');
+  assert.equal(result.alignedSentence, 'привет');
+});
+
+test('lookup without a sentence never makes provider requests, even without a dictionary entry', async () => {
+  let calls = 0;
+  const api = setup(async () => { calls++; return assert.fail('No network request expected'); });
+  const result = await api.lookup({ word: 'hello' }, { definition: 'greeting', translation: 'привет' }, configured(api));
+  const missing = await api.lookup({ word: 'hello' }, null, configured(api));
+  assert.equal(calls, 0);
+  assert.equal(result.definition, 'greeting');
+  assert.equal(result.translation, 'привет');
+  assert.equal(missing.definition, '');
+  assert.equal(missing.translation, '');
+});
+
+test('OpenRouter request timeout proceeds to next model', async () => {
+  const models = [];
+  const api = setup(async (url, options) => {
+    if (String(url).startsWith('https://translate.yandex.net/')) return { ok: false, status: 503, text: async () => '' };
+    const model = JSON.parse(options.body).model;
+    models.push(model);
+    if (model.endsWith('/first')) {
+      const error = new Error('aborted');
+      error.name = 'AbortError';
+      throw error;
+    }
+    return routerReply({ definition: 'definition', translation: 'перевод', sentenceTranslation: 'перевод фразы', alignedSentence: 'перевод' });
+  });
+  const result = await api.retranslate(message, null, configured(api));
+  assert.deepEqual(models, ['provider/first', 'provider/second']);
+  assert.equal(result.alignedSentence, 'перевод');
+});
+
+test('Yandex failure never starts OpenRouter, even with credentials and missing dictionary fields', async () => {
+  for (const entry of [null, { definition: 'local', translation: 'местный' }]) {
+    const calls = [];
+    const api = setup(async url => {
+      calls.push(String(url));
+      assert.match(String(url), /^https:\/\/translate\.yandex\.net\//);
+      return { ok: false, status: 500, text: async () => '' };
+    });
+    const result = await api.lookup(message, entry, configured(api));
+    assert.equal(calls.length, 1);
+    assert.equal(result.definition, entry?.definition || '');
+    assert.equal(result.translation, entry?.translation || '');
+    assert.equal(result.sentenceTranslation, '');
+    assert.match(result.warning, /Yandex sentence translation unavailable/);
+    assert.ok(!result.warning.includes('OpenRouter'));
     assert.ok(!result.warning.includes('secret'));
   }
 });
 
-test('missing word can be explained by model; invalid settings are refused', async () => {
-  const api = setup(async () => reply({ definition: 'a greeting', translation: 'привет', sentenceTranslation: 'Скажи привет.' }));
-  const result = await api.lookup(message, null, config);
-  assert.equal(result.definition, 'a greeting');
-  assert.match(result.warning, /not found/);
+test('successful Yandex lookup never starts OpenRouter to fill missing dictionary data or alignment', async () => {
+  const calls = [];
+  const api = setup(async url => {
+    calls.push(String(url));
+    assert.match(String(url), /^https:\/\/translate\.yandex\.net\//);
+    return yandexReply('Скажи привет.');
+  });
+  const result = await api.lookup(message, null, configured(api));
+  assert.equal(calls.length, 1);
+  assert.equal(result.definition, '');
+  assert.equal(result.translation, '');
+  assert.equal(result.alignedSentence, '');
+  assert.equal(result.sentenceTranslation, 'Скажи привет.');
+});
+
+test('definition fallback keeps card and export data populated without replacing contextual explanations', async () => {
+  const api = setup(async () => { throw new Error('offline'); });
+  const gloss = await api.lookup(message, { glosses: ['local gloss'], senses: [{ definition: 'local sense' }] }, configured(api));
+  assert.equal(gloss.definition, 'local gloss');
+  const sense = await api.lookup({ word: 'hello' }, { senses: [{ translations: ['привет'] }, { definition: 'local sense' }] }, api.settings());
+  assert.equal(sense.definition, 'local sense');
+  const online = setup(async () => yandexReply());
+  const translated = await online.lookup(message, { glosses: ['local gloss'], translation: 'привет' }, configured(online));
+  assert.equal(translated.definition, 'local gloss');
+  assert.equal(translated.sentenceTranslation, 'Скажи привет.');
+});
+
+test('explicit retranslation bypasses Yandex, includes previous variants and preserves dictionary fields', async () => {
+  const calls = [];
+  const api = setup(async (url, options) => {
+    calls.push({ url: String(url), body: JSON.parse(options.body) });
+    return routerReply({ sentenceTranslation: 'Произнеси приветствие.', alignedSentence: 'приветствие' });
+  });
+  const result = await api.retranslate({ ...message, previousTranslations: ['Скажи привет.'] }, { definition: 'greeting', translation: 'привет', senses: [{ translations: ['здравствуйте'] }] }, configured(api));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://openrouter.ai/api/v1/chat/completions');
+  const data = JSON.parse(calls[0].body.messages[1].content);
+  assert.deepEqual(data.requested, ['sentenceTranslation', 'alignedSentence']);
+  assert.deepEqual(data.previousTranslations, ['Скажи привет.']);
+  assert.equal(result.definition, 'greeting');
+  assert.equal(result.translation, 'привет');
+  assert.equal(result.senses[0].translations[0], 'здравствуйте');
+  assert.equal(result.sentenceTranslation, 'Произнеси приветствие.');
+  assert.equal(result.alignedSentence, 'приветствие');
+});
+
+test('explicit retranslation fails clearly without credentials or sentence, and never silently falls back', async () => {
+  const api = setup(() => assert.fail('No network request expected'));
+  await assert.rejects(api.retranslate(message, {}, api.settings()), /OpenRouter API key and model/);
+  await assert.rejects(api.retranslate({ word: 'hello' }, {}, configured(api)), /Sentence is required/);
+  const offline = setup(async () => { throw new Error('offline'); });
+  await assert.rejects(offline.retranslate(message, {}, configured(offline)), /request failed/);
+});
+
+test('model-list settings normalize and reject malformed or excessive lists', () => {
+  const api = setup(() => assert.fail('No request expected'));
+  assert.deepEqual(Array.from(api.settings(config).openRouterModels), ['provider/first', 'provider/second']);
+  assert.deepEqual(Array.from(api.settings({ openRouterModel: 'provider/one;provider/one' }).openRouterModels), ['provider/one']);
   assert.throws(() => api.settings({ openRouterKey: {} }), /Invalid setting/);
-  assert.throws(() => api.settings({ openRouterModel: 'x'.repeat(257) }), /Invalid setting/);
+  assert.throws(() => api.settings({ openRouterModel: 'x'.repeat(2049) }), /Invalid setting/);
+  assert.throws(() => api.settings({ openRouterModel: 'bad model;provider/two' }), /Invalid OpenRouter model list/);
+  assert.throws(() => api.settings({ openRouterModel: Array(18).fill('provider/model').join(';') }), /Invalid OpenRouter model list/);
 });

@@ -30,6 +30,12 @@
   const file = document.getElementById("dictionary-file");
   const importButton = document.getElementById("import-dictionary");
   const clearButton = document.getElementById("clear-dictionary");
+  const dictionaryType = document.getElementById("dictionary-type");
+  const dictionaryFiles = document.getElementById("dictionary-files");
+  const installButton = document.getElementById("install-dictionaries");
+  const cancelInstall = document.getElementById("cancel-install");
+  const installProgress = document.getElementById("install-progress");
+  let installController;
   const translations = {
     "Subplayer — Settings": "Subplayer — Настройки",
     "Subplayer Settings": "Настройки Subplayer",
@@ -38,10 +44,21 @@
     "Extension language": "Язык расширения",
     "Import one JSON or TSV dictionary file. Importing replaces the current local dictionary.": "Импортируйте словарь в формате JSON или TSV. Новый словарь заменит текущий.",
     "Dictionary file": "Файл словаря", "Import dictionary": "Импортировать словарь", "Clear dictionary": "Очистить словарь",
+    "Import dictionaries from files. Only the selected type is replaced; other installed dictionaries are kept.": "Импортируйте словари из файлов. Заменяется только выбранный тип; остальные установленные словари сохраняются.",
+    "Dictionary type": "Тип словаря", "Detect from filename / JSON or TSV": "Определить по имени / JSON или TSV",
+    "Frequency (frequency.tsv)": "Частотность (frequency.tsv)", "Pronunciations (audio/index.tsv)": "Произношение (audio/index.tsv)",
+    "Install dictionaries": "Установка словарей", "Install / restore dictionaries": "Установить / восстановить словари", "Cancel": "Отмена",
+    "Download the complete EngHelper set: FreeDict, Wiktionary, Simple English, CEFR, frequency and pronunciation index. The English dump is about 3.3 GB; keep this tab open. Reinstalling restores the original dictionaries and removes custom overrides. MP3 pronunciations are downloaded on demand.": "Загрузить полный набор EngHelper: FreeDict, Wiktionary, Simple English, CEFR, частотность и индекс произношений. Английский дамп занимает около 3,3 ГБ; не закрывайте вкладку. Повторная установка восстанавливает исходные словари и удаляет пользовательские замены. MP3 произношений загружаются по запросу.",
+    "Choose dictionary files first.": "Сначала выберите файлы словаря.", "Installing dictionaries…": "Установка словарей…", "Sorting dictionaries…": "Сортировка словарей…",
+    "Dictionaries installed.": "Словари установлены.", "Installation cancelled; previous dictionaries retained.": "Установка отменена; предыдущие словари сохранены.",
+    "Could not install dictionaries.": "Не удалось установить словари.",
+    "Importing dictionaries…": "Импорт словарей…",
     "Deck": "Колода", "Note type": "Тип записи", "AnkiConnect key": "Ключ AnkiConnect",
+    "Sentence context is sent to Yandex for English–Russian translation, even without an OpenRouter key.": "Контекст предложения отправляется в Яндекс для перевода с английского на русский, даже без ключа OpenRouter.",
     "OpenRouter translation": "Перевод через OpenRouter", "OpenRouter API key": "API-ключ OpenRouter",
-    "The key is stored locally in your browser profile without encryption. When configured, the selected word and sentence are sent to OpenRouter for lookup.": "Ключ хранится в профиле браузера без шифрования. При его настройке выбранное слово и предложение отправляются в OpenRouter для поиска.",
+    "The key is stored locally in your browser profile without encryption. Only pressing ↻ sends the selected word, sentence and recent translations to OpenRouter; normal lookup uses dictionaries and Yandex.": "Ключ хранится в профиле браузера без шифрования. Только нажатие ↻ отправляет выбранное слово, предложение и предыдущие переводы в OpenRouter; обычный поиск использует словари и Яндекс.",
     "OpenRouter model": "Модель OpenRouter", "Enter a model ID": "Введите идентификатор модели",
+    "Separate fallback model IDs with semicolons (;).": "Разделяйте идентификаторы резервных моделей точкой с запятой (;).",
     "Connection status": "Состояние подключений", "Check AnkiConnect availability, local dictionary status, and translation settings.": "Проверить AnkiConnect, состояние локального словаря и настройки перевода.",
     "Check services": "Проверить сервисы", "Save settings": "Сохранить настройки", "Settings sections": "Разделы настроек",
     "Language saved.": "Язык сохранён.", "Settings saved.": "Настройки сохранены.",
@@ -123,7 +140,13 @@
     dictionaryStatus.textContent = info && info.count
       ? `${info.name || (language === "ru" ? "Словарь" : "Dictionary")}: ${countEntries(info.count)}`
       : t("No dictionary imported.");
+    if (info?.warnings?.length) dictionaryStatus.textContent += ` ${t("Warning")}: ${info.warnings.map(translatedError).join("; ")}`;
     clearButton.disabled = !info || !info.count;
+    dictionaryFiles.replaceChildren(...(info?.files || []).map(file => {
+      const item = document.createElement("li");
+      item.textContent = file.name + (file.size === null ? "" : ` — ${(file.size / 1024 / 1024).toFixed(2)} MiB`);
+      return item;
+    }));
   }
   async function refreshDictionaryStatus() {
     try {
@@ -161,29 +184,56 @@
     finally { button.disabled = false; }
   });
 
+  function dictionaryBusy(busy) {
+    importButton.disabled = busy;
+    installButton.disabled = busy;
+    dictionaryType.disabled = busy;
+    file.disabled = busy;
+    clearButton.disabled = busy || !dictionaryInfo?.count;
+  }
+  cancelInstall.addEventListener("click", () => installController?.abort());
+  installButton.addEventListener("click", async () => {
+    dictionaryBusy(true);
+    installController = new AbortController();
+    cancelInstall.hidden = false;
+    report("Installing dictionaries…");
+    try {
+      const result = await SubplayerDictionary.installDefaults(message => { installProgress.textContent = t(message); }, installController.signal);
+      showDictionaryStatus(result);
+      report("Dictionaries installed.");
+    } catch (error) {
+      report(error.name === "AbortError" ? "Installation cancelled; previous dictionaries retained." : error.message || "Could not install dictionaries.");
+    } finally {
+      installController = null;
+      cancelInstall.hidden = true;
+      installProgress.textContent = "";
+      dictionaryBusy(false);
+    }
+  });
+
   importButton.addEventListener("click", async () => {
-    if (!file.files || !file.files[0]) { report("Choose a JSON or TSV dictionary file first."); return; }
-    importButton.disabled = true;
+    if (!file.files?.length) { report("Choose dictionary files first."); return; }
+    dictionaryBusy(true);
     try {
       if (!globalThis.SubplayerDictionary) throw new Error("Dictionary tools are unavailable.");
-      const result = await globalThis.SubplayerDictionary.importFile(file.files[0]);
+      const result = await globalThis.SubplayerDictionary.importFiles(file.files, dictionaryType.value);
       showDictionaryStatus(result);
       report(language === "ru"
         ? `Импортировано ${result.count} ${entryNoun(result.count)} из ${result.name}.`
         : `Imported ${result.count} entries from ${result.name}.`);
     } catch (error) { report(error.message || "Could not import dictionary."); }
-    finally { importButton.disabled = false; file.value = ""; }
+    finally { dictionaryBusy(false); file.value = ""; }
   });
 
   clearButton.addEventListener("click", async () => {
-    clearButton.disabled = true;
+    dictionaryBusy(true);
     try {
       if (!globalThis.SubplayerDictionary) throw new Error("Dictionary tools are unavailable.");
       await globalThis.SubplayerDictionary.clear();
       await refreshDictionaryStatus();
       report("Local dictionary cleared.");
     } catch (error) { report(error.message || "Could not clear dictionary."); }
-    finally { await refreshDictionaryStatus(); }
+    finally { await refreshDictionaryStatus(); dictionaryBusy(false); }
   });
 
   (async () => {

@@ -87,34 +87,94 @@
       });
     } finally { db.close(); }
   }
-  async function replace(entries, name) {
+  let nativeData;
+  async function replace(entries, name, bundle) {
+    const previous = await read("meta", "current");
+    if (bundle === undefined) bundle = await read("meta", "enghelper");
+    const customCount = entries ? entries.length : previous?.customCount ?? (previous?.mode === "enghelper" ? 0 : previous?.count || 0);
+    const customName = entries ? name : previous?.customName ?? (previous?.mode === "enghelper" ? "" : previous?.name || "");
     const db = await open();
-    const meta = { name, count: entries.length };
+    const revision = Date.now() + ":" + Math.random();
+    const meta = bundle ? {
+      name: bundle.name, count: bundle.count + customCount, mode: "enghelper", revision, warnings: bundle.warnings || [],
+      customCount, customName,
+      files: (bundle.sourceFiles || Object.values(bundle.files).filter(Boolean)).map(file => ({ name: file.name === "index.tsv" ? "audio/index.tsv" : file.name, size: file.size }))
+        .concat(customCount ? [{ name: customName, size: null }] : [])
+    } : { name, count: customCount };
     try {
       await new Promise((resolve, reject) => {
         const tx = db.transaction(["entries", "meta"], "readwrite");
         const table = tx.objectStore("entries");
-        table.clear();
-        entries.forEach(item => table.add(item));
+        if (entries) {
+          table.clear();
+          entries.forEach(item => table.add(item));
+        }
         tx.objectStore("meta").put(meta, "current");
+        if (bundle) tx.objectStore("meta").put(bundle, "enghelper");
+        else tx.objectStore("meta").delete("enghelper");
         tx.oncomplete = resolve;
         tx.onabort = () => reject(tx.error || new Error("Dictionary import failed; previous dictionary retained"));
       });
     } finally { db.close(); }
-    await browser.storage.local.set({ dictionaryRevision: Date.now() + ":" + Math.random() });
+    nativeData = null;
+    await browser.storage.local.set({ dictionaryRevision: revision });
     return meta;
   }
   globalThis.SubplayerDictionary = {
     parse,
     async importFile(file) {
+      if (/^(?:wiktionary|simple|cefr|frequency|index)\.tsv$|^eng-rus\.(?:ifo|idx(?:\.gz)?|dict)$/.test(file.name)) return this.importEngHelperFiles([file]);
       if (file.size > MAX_BYTES) throw new Error("Dictionary exceeds 32 MiB");
       return replace(parse(await file.text(), file.name), file.name);
     },
-    clear: () => replace([], ""),
+    async importFiles(files, type = "auto") {
+      files = Array.from(files);
+      if (!files.length) throw new Error("Choose dictionary files first.");
+      if (["wiktionary", "simple", "cefr", "frequency", "audio"].includes(type)) {
+        if (files.length !== 1) throw new Error("Select one TSV file for this dictionary type");
+        return this.importEngHelperFiles([new File([files[0]], type === "audio" ? "index.tsv" : `${type}.tsv`)]);
+      }
+      if (type === "freedict") {
+        files = files.map(file => {
+          const extension = file.name.match(/\.(ifo|idx(?:\.gz)?|dict)$/i)?.[1];
+          if (!extension) throw new Error("Select StarDict .ifo, .idx or .idx.gz, and .dict files");
+          return new File([file], `eng-rus.${extension.toLowerCase()}`);
+        });
+      }
+      if (type === "freedict" || files.length > 1) return this.importEngHelperFiles(files);
+      return this.importFile(files[0]);
+    },
+    async importEngHelperFiles(files) {
+      const previous = await read("meta", "enghelper");
+      const sources = new Map((previous?.sourceFiles || Object.values(previous?.files || {}).filter(Boolean)).map(file => [file.name, file]));
+      for (const file of files) {
+        if (file.name === "eng-rus.idx") sources.delete("eng-rus.idx.gz");
+        if (file.name === "eng-rus.idx.gz") sources.delete("eng-rus.idx");
+        sources.set(file.name, file);
+      }
+      const bundle = await SubplayerEngHelper.prepare([...sources.values()]);
+      if (!bundle.freedict && previous?.freedict) bundle.freedict = previous.freedict;
+      return replace(null, bundle.name, bundle);
+    },
+    async installDefaults(onProgress, signal) {
+      const files = await SubplayerDictionaryInstaller.download(onProgress, signal);
+      signal?.throwIfAborted();
+      const bundle = await SubplayerEngHelper.prepare(files);
+      signal?.throwIfAborted();
+      return replace([], bundle.name, bundle);
+    },
+    clear: () => replace([], "", null),
     status: async () => await read("meta", "current") || { name: "", count: 0 },
-    async lookup(word) {
+    async lookup(word, sentence = "") {
+      const meta = await read("meta", "current");
       const key = normalize(word);
-      return await read("entries", key) || await read("entries", key, "forms") || null;
+      const custom = await read("entries", key) || await read("entries", key, "forms");
+      if (custom) return custom;
+      if (meta?.mode === "enghelper") {
+        if (nativeData?.revision !== meta.revision) nativeData = { revision: meta.revision, bundle: await read("meta", "enghelper") };
+        return SubplayerEngHelper.lookup(nativeData.bundle, word, sentence);
+      }
+      return null;
     }
   };
 })();

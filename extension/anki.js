@@ -74,13 +74,17 @@
     const picture = media(message.picture, 'picture', 700 * 1024);
     const audio = [];
     if (pronunciation) audio.push({ data: pronunciation, filename: 'enghelper_' + stem + '.mp3', fields: ['ExpressionAudio'] });
+    else if (typeof entry.audioUrl === 'string' && entry.audioUrl.length <= 8192 && /^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/[^\s?#]+\.mp3$/i.test(entry.audioUrl)) {
+      audio.push({ url: entry.audioUrl, filename: 'enghelper_' + stem + '.mp3', fields: ['ExpressionAudio'] });
+    }
+    const hasPronunciation = audio.length > 0;
     if (videoAudio) audio.push({ data: videoAudio, filename: 'subplayer_' + stem + '.webm', fields: ['SentenceAudio'] });
     if (audio.length) note.audio = audio;
     if (picture) note.picture = [{ data: picture, filename: 'subplayer_' + stem + '.jpg', fields: ['Picture'] }];
     const noteId = await request('addNote', { note: note }, settings);
     if (!Number.isSafeInteger(noteId) || noteId <= 0) throw new Error('AnkiConnect: Invalid note id');
     const result = { word: word, exported: true, noteId: noteId };
-    if (!entry.audio) result.warning = 'Dictionary pronunciation unavailable; card exported without ExpressionAudio';
+    if (!hasPronunciation) result.warning = 'Dictionary pronunciation unavailable; card exported without ExpressionAudio';
     return result;
   }
   async function status(settings = {}) {
