@@ -6,7 +6,7 @@ const vm = require('node:vm');
 function setup(lookup = async () => ({ definition: 'test' }), exportNote = async () => ({ exported: true })) {
   let listener, onChanged;
   const browser = {
-    runtime: { id: 'subplayer@enghelper.local', onMessage: { addListener(fn) { listener = fn; } } },
+    runtime: { id: 'subplayer@enghelper.local', onMessage: { addListener(fn) { listener = fn; } }, onConnect: { addListener() {} } },
     storage: { local: { get: async () => ({ enghelperSettings: {} }) }, onChanged: { addListener(fn) { onChanged = fn; } } },
     commands: { onCommand: { addListener() {} } }
   };

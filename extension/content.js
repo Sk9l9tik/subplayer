@@ -42,13 +42,13 @@
     .menu,.panel{position:fixed;pointer-events:auto;width:min(460px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:#252529;border:1px solid #35353e;border-radius:8px;box-shadow:0 12px 44px #0009;padding:15px;color:#dedee3;font:14px/1.45 system-ui,sans-serif;overflow-wrap:anywhere}
     .menu{display:flex;flex-direction:column;gap:6px;background:rgba(28,28,32,.96);border-color:#3a3a42;padding:10px 14px 12px;color:#e6e6e6;font-size:15px}
     .menu h2{font-size:12px;font-weight:400;color:#8a8a93;margin:0;display:flex;align-items:center;gap:8px}.menu h2:after{content:'';height:1px;background:#44444c;flex:1}
-    .hero{display:flex;align-items:center;gap:8px}.term{font-size:22px;font-weight:600;line-height:1.2;flex:1;color:#fff;overflow-wrap:anywhere;min-width:0}
+    .hero{display:flex;align-items:center;gap:8px}.term{font-size:22px;font-weight:600;line-height:1.2;flex:0 1 auto;color:#fff;overflow-wrap:anywhere;min-width:0}.hero .anki{margin-left:auto;flex:none}
     .menu .button{font-size:12px;padding:2px 8px;border-radius:4px}.menu .hero .button:not(.close){background:#34343c;border-color:#4a4a54}.close{font-size:18px!important;background:transparent;border:0;color:#b8b8c1;padding:2px 5px!important}
     .badges{display:flex;align-items:center;gap:4px;flex-wrap:wrap;color:#8a8a93;font-size:12px}.badge{height:16px;line-height:14px;padding:0 4px;background:#2e2e35;border:1px solid #3a3a42;border-radius:3px;color:#c8c8d0}.level{background:#9333ea;border-color:transparent;color:#fff;font-weight:600}.level[data-level=A]{background:#3f9d5a}.level[data-level=B]{background:#3b78c4}.ipa{color:#8a8a93;font-size:14px}.example{color:#b4b4be;font-size:14px}.synonyms{color:#8a8a93;font-size:14px}.synonyms span{font-style:italic}
-    .components{padding-top:4px;min-width:0}.components-title{font-size:12px;color:#8a8a93}.components-list{display:flex;flex-direction:column;gap:4px;min-width:0}.component{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;min-width:0;background:#2a2a30;border:1px solid #34343c;border-radius:6px;padding:4px 10px}.component-part{flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;color:#cfe3ff;font-size:19px;white-space:nowrap;overflow-wrap:normal;word-break:normal}.component-meaning{flex:1 1 160px;min-width:0;color:#c8c8d0;font-size:14px;overflow-wrap:break-word}
+    .components{padding-top:4px;min-width:0}.components-title{font-size:12px;color:#8a8a93}.components-list{display:flex;flex-direction:column;gap:4px;min-width:0}.component{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-width:0;background:#2a2a30;border:1px solid #34343c;border-radius:6px;padding:4px 10px}.component-part{flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;color:#cfe3ff;font-size:19px;white-space:nowrap;overflow-wrap:normal;word-break:normal}.component-meaning{flex:1 1 160px;min-width:0;color:#c8c8d0;font-size:14px;overflow-wrap:break-word}
     .sentence-translation-row{display:flex;align-items:flex-end;gap:8px;min-width:0}.sentence-translation-row .sentence-translation{flex:1;min-width:0}.sentence-translation-row .button{flex:none;margin-left:auto}
     .section-title{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:400;color:#8a8a93;margin:4px 0 0}.section-title:after{content:'';height:1px;background:#44444c;flex:1}
-    .definition,.translation,.context,.sentence-translation{white-space:pre-wrap}.definition{font-size:16px;color:#e6e6e6}.translation{color:#c8c8d0;font-weight:600}.sense+.sense{margin-top:6px}.sense-definition{display:block;color:#b8b8c0;font-size:14px;font-weight:400}.sense-pos{color:#8a8a93;font-size:13px;font-weight:400}.sentence-translation{color:#b8b8c0}.menu :is(.badges,.definition,.example,.synonyms,.components,.sentence-translation):empty{display:none}
+    .definition,.translation,.context,.sentence-translation{white-space:pre-wrap}.definition{font-size:16px;color:#e6e6e6}.translation{color:#c8c8d0;font-weight:600}.sense+.sense{margin-top:6px}.sense-pos{color:#8a8a93;font-size:13px;font-weight:400}.sentence-translation{color:#b8b8c0}.menu :is(.badges,.definition,.example,.synonyms,.components,.sentence-translation):empty{display:none}
     mark{color:#e5c100;background:transparent;font-weight:600}
     .message{color:#bcbcca;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}.message:empty{display:none}.menu .message{margin-top:10px}
     .panel{width:min(480px,calc(100vw - 24px));max-height:calc(100vh - 24px);padding:15px;display:grid;grid-template-columns:minmax(0,1fr);gap:5px 0}.panel h2{grid-column:1/-1;font-size:18px;font-weight:500;margin:0 0 4px;color:#fff}
@@ -800,7 +800,7 @@
     const title = document.createElement('h2'); title.textContent = 'Dictionary';
     const hero = document.createElement('div'); hero.className = 'hero';
     const term = document.createElement('span'); term.className = 'term'; term.textContent = context.word;
-    const anki = button('+ Anki'), close = button('×'); close.classList.add('close'); close.setAttribute('aria-label', 'Close');
+    const anki = button('+ Anki'), close = button('×'); anki.classList.add('anki'); close.classList.add('close'); close.setAttribute('aria-label', 'Close');
     hero.append(term, anki, close);
     const badges = document.createElement('div'); badges.className = 'badges';
     const definition = document.createElement('div'); definition.className = 'definition';
@@ -815,10 +815,10 @@
       contextLine.append(document.createTextNode(context.sentence.slice(0, at)), mark, document.createTextNode(context.sentence.slice(at + highlight.length)));
     } else contextLine.textContent = context.sentence;
     const sentenceTranslation = document.createElement('div'); sentenceTranslation.className = 'sentence-translation';
-    const retry = button('↻'); retry.title = 'Translate again with OpenRouter'; retry.setAttribute('aria-label', retry.title); retry.disabled = true;
+    const retry = button('↻'); retry.title = 'Translate again'; retry.setAttribute('aria-label', retry.title); retry.disabled = true;
     const translationRow = document.createElement('div'); translationRow.className = 'sentence-translation-row'; translationRow.append(sentenceTranslation, retry);
     const message = document.createElement('div'); message.className = 'message'; message.setAttribute('role', 'status'); message.textContent = 'Looking up…';
-    menu.append(title, hero, badges, definition, synonyms, components, sectionTitle('Translations'), translation, example, sectionTitle('Context'), contextLine, translationRow, message);
+    menu.append(title, hero, badges, definition, example, synonyms, components, sectionTitle('Translations'), translation, sectionTitle('Context'), contextLine, translationRow, message);
     state.dialogReturn = anchor || state.shadow.activeElement || document.activeElement;
     mountDialog(state, menu);
     close.addEventListener('click', () => closeDialog(state));
@@ -841,8 +841,22 @@
       if (retry.disabled) return;
       if (sentenceTranslation.textContent) previousTranslations.push(sentenceTranslation.textContent);
       if (previousTranslations.length > 3) previousTranslations.shift();
-      retry.disabled = true; message.textContent = 'Translating again…';
-      lookup = send({ action: 'retranslate', word: context.word, sentence: context.sentence, previousTranslations: [...previousTranslations] }).then(response => {
+      retry.disabled = true;
+      let streamSeconds = 0;
+      message.textContent = 'Translating…';
+      const timer = setInterval(() => {
+        streamSeconds++;
+        if (!sentenceTranslation.textContent) message.textContent = `Translating… ${streamSeconds} s`;
+      }, 1000);
+      const payload = { action: 'retranslate', word: context.word, sentence: context.sentence, previousTranslations: [...previousTranslations] };
+      lookup = requestRetranslate(payload, partial => {
+        if (state.disposed || state.dialog !== menu || state.lookupGeneration !== generation) return;
+        const live = liveTranslation(partial && partial.content);
+        if (live && live.sentenceTranslation) {
+          sentenceTranslation.textContent = live.sentenceTranslation.slice(0, MAX_TEXT);
+          layoutDialog(state, menu);
+        }
+      }).then(response => {
         if (!response?.ok || !response.result) return response;
         const result = { ...menu.lookupResult, sentenceTranslation: response.result.sentenceTranslation, alignedSentence: response.result.alignedSentence };
         menu.lookupResult = Object.freeze(result);
@@ -855,13 +869,14 @@
         layoutDialog(state, menu);
       }).catch(error => {
         if (!state.disposed && state.dialog === menu) message.textContent = String(error.message || error).slice(0, MAX_TEXT);
-      }).finally(() => { retry.disabled = false; });
+      }).finally(() => { clearInterval(timer); retry.disabled = false; });
     });
     preview.then(response => {
       if (lookupComplete || state.disposed || state.dialog !== menu || state.lookupGeneration !== generation || !response?.ok || !response.result) return;
       const local = response.result;
       menu.lookupResult = Object.freeze({ ...local });
       definition.textContent = String(local.definition || '').slice(0, MAX_TEXT);
+      example.textContent = String(local.example || '').slice(0, MAX_TEXT);
       const localTranslations = [local.translation, ...(Array.isArray(local.senses) ? local.senses.flatMap(sense => sense.translations || []) : [])].filter(Boolean);
       translation.textContent = [...new Set(localTranslations.map(value => String(value).slice(0, MAX_TEXT)))].join('\n');
       layoutDialog(state, menu);
@@ -910,7 +925,7 @@
       const senses = Array.isArray(result.senses) ? result.senses.filter(sense => sense && typeof sense === 'object') : [];
       if (senses.length) {
         const hasTranslations = sense => Array.isArray(sense.translations) && sense.translations.some(Boolean);
-        const ordered = [...senses.filter(hasTranslations), ...senses.filter(sense => !hasTranslations(sense))].slice(0, 3);
+        const ordered = senses.filter(hasTranslations).slice(0, 3);
         const primary = String(result.translation || '').slice(0, MAX_TEXT);
         if (primary && !ordered.some(sense => hasTranslations(sense) && sense.translations.includes(primary))) {
           const row = document.createElement('div'); row.className = 'sense';
@@ -920,8 +935,8 @@
         let previousPos = result.pos;
         for (const sense of ordered) {
           const row = document.createElement('div'); row.className = 'sense';
-          const text = document.createElement('span'); text.className = hasTranslations(sense) ? 'sense-translation' : 'sense-definition';
-          text.textContent = hasTranslations(sense) ? sense.translations.filter(Boolean).map(value => String(value).slice(0, MAX_TEXT)).join(', ') : String(sense.definition || '').slice(0, 140);
+          const text = document.createElement('span'); text.className = 'sense-translation';
+          text.textContent = sense.translations.filter(Boolean).map(value => String(value).slice(0, MAX_TEXT)).join(', ');
           row.append(text);
           if (sense.pos && sense.pos !== previousPos) {
             const pos = document.createElement('span'); pos.className = 'sense-pos'; pos.textContent = ' ' + String(sense.pos).slice(0, MAX_TEXT); row.append(pos);
@@ -930,14 +945,8 @@
         }
       } else {
         const translations = Array.isArray(result.translations) ? result.translations.filter(Boolean) : [];
-        const glosses = Array.isArray(result.glosses) ? result.glosses.filter(Boolean) : [];
         const availableTranslations = [...new Set([result.translation, ...translations].filter(Boolean).map(value => String(value).slice(0, MAX_TEXT)))];
         translation.textContent = availableTranslations.join('\n');
-        const definitions = [...new Set(glosses.map(value => String(value).slice(0, MAX_TEXT)))].filter(value => !availableTranslations.includes(value));
-        if (definitions.length || !availableTranslations.length) {
-          const text = document.createElement('span'); text.className = 'sense-definition';
-          text.textContent = definitions.length ? definitions.join('\n') : 'Not found in the dictionary'; translation.append(text);
-        }
       }
       showSentence(result);
       message.textContent = result.warning ? 'Warning: ' + String(result.warning).slice(0, MAX_TEXT) : '';
@@ -952,14 +961,24 @@
     const panel = document.createElement('form'); panel.className = 'panel'; panel.setAttribute('aria-label', 'Anki Export');
     const title = document.createElement('h2'); title.textContent = 'Anki Export'; panel.append(title);
     const values = { word: context.word, translation: result.translation || '', sentence: state.audioClip?.sentence || context.sentence, definition: result.definition || '', sentenceTranslation: result.sentenceTranslation || '', source: document.title || location.hostname, url: location.href, tags: '' };
-    const fields = {}, edited = new Set();
+    const fields = {}, edited = new Set(), manuallySized = new WeakSet();
+    const maxTextareaHeight = Math.min(240, Math.max(64, Math.floor(window.innerHeight * 0.3)));
+    const fitTextarea = input => {
+      if (manuallySized.has(input)) return;
+      input.style.height = 'auto';
+      input.style.height = Math.min(input.scrollHeight + 2, maxTextareaHeight) + 'px';
+    };
     const extra = document.createElement('details'), summary = document.createElement('summary');
     extra.className = 'extra-fields'; summary.textContent = 'Additional fields'; extra.append(summary);
-    extra.addEventListener('toggle', () => layoutDialog(state, panel));
+    extra.addEventListener('toggle', () => {
+      if (extra.open) extra.querySelectorAll('textarea').forEach(fitTextarea);
+      layoutDialog(state, panel);
+    });
     for (const name of Object.keys(values)) {
       const label = document.createElement('label'); label.textContent = name; label.dataset.field = name;
       const input = document.createElement(['sentence', 'definition', 'translation', 'sentenceTranslation'].includes(name) ? 'textarea' : 'input');
       input.name = name; input.value = String(values[name]).slice(0, MAX_TEXT); label.append(input);
+      if (input.tagName === 'TEXTAREA') input.addEventListener('pointerdown', () => manuallySized.add(input), { once: true });
       (['definition', 'source', 'url', 'tags'].includes(name) ? extra : panel).append(label); fields[name] = input;
       input.addEventListener('input', () => edited.add(name));
     }
@@ -971,7 +990,7 @@
     const clip = state.audioClip;
     let translationGeneration = 0, translatedSentence = context.sentence, translationTimer;
     clip.onSentenceChange = sentence => {
-      fields.sentence.value = sentence.slice(0, MAX_TEXT); edited.add('sentence');
+      fields.sentence.value = sentence.slice(0, MAX_TEXT); edited.add('sentence'); fitTextarea(fields.sentence);
       if (sentence === translatedSentence) return;
       translatedSentence = sentence; fields.sentenceTranslation.value = ''; edited.delete('sentenceTranslation');
       clearTimeout(translationTimer);
@@ -981,7 +1000,10 @@
         send({ action: 'lookup', word: context.word, sentence }).then(response => {
           if (state.disposed || state.dialog !== panel || generation !== translationGeneration) return;
           if (response?.ok && response.result?.sentenceTranslation) {
-            if (!edited.has('sentenceTranslation')) fields.sentenceTranslation.value = String(response.result.sentenceTranslation).slice(0, MAX_TEXT);
+            if (!edited.has('sentenceTranslation')) {
+              fields.sentenceTranslation.value = String(response.result.sentenceTranslation).slice(0, MAX_TEXT);
+              fitTextarea(fields.sentenceTranslation);
+            }
           } else message.textContent = 'Sentence translation unavailable; edit manually';
         }).catch(() => {
           if (!state.disposed && state.dialog === panel && generation === translationGeneration) message.textContent = 'Sentence translation unavailable; edit manually';
@@ -989,16 +1011,24 @@
       }, 160);
     };
     cancel.addEventListener('click', () => closeDialog(state));
-    actions.append(cancel, save); panel.append(clip.node, extra, message, actions); mountDialog(state, panel); fields.sentence.focus();
+    actions.append(cancel, save); panel.append(clip.node, extra, message, actions); mountDialog(state, panel);
+    Object.values(fields).filter(input => input.tagName === 'TEXTAREA' && panel.contains(input) && !extra.contains(input)).forEach(fitTextarea);
+    fields.sentence.focus();
     if (clip.sentence !== context.sentence) clip.onSentenceChange(clip.sentence);
     lookup.then(response => {
       if (state.disposed || state.dialog !== panel || save.disabled) return;
       const found = response && response.ok && response.result;
       if (!found || typeof found !== 'object') { message.textContent = response && response.error || 'Lookup failed; fields can be edited manually'; return; }
       for (const name of ['definition', 'translation']) {
-        if (!edited.has(name) && found[name]) fields[name].value = String(found[name]).slice(0, MAX_TEXT);
+        if (!edited.has(name) && found[name]) {
+          fields[name].value = String(found[name]).slice(0, MAX_TEXT);
+          if (fields[name].tagName === 'TEXTAREA' && !extra.contains(fields[name])) fitTextarea(fields[name]);
+        }
       }
-      if (!translationGeneration && !edited.has('sentenceTranslation') && found.sentenceTranslation) fields.sentenceTranslation.value = String(found.sentenceTranslation).slice(0, MAX_TEXT);
+      if (!translationGeneration && !edited.has('sentenceTranslation') && found.sentenceTranslation) {
+        fields.sentenceTranslation.value = String(found.sentenceTranslation).slice(0, MAX_TEXT);
+        fitTextarea(fields.sentenceTranslation);
+      }
       if (found.warning) message.textContent = 'Warning: ' + String(found.warning).slice(0, MAX_TEXT);
       layoutDialog(state, panel);
     }).catch(error => {
@@ -1029,6 +1059,44 @@
   function send(message) {
     try { const api = typeof browser !== 'undefined' ? browser : chrome; return Promise.resolve(api.runtime.sendMessage(message)); }
     catch (error) { return Promise.reject(error); }
+  }
+  // Renders a partially streamed JSON answer as readable text; null while nothing usable arrived.
+  function liveTranslation(content) {
+    if (typeof content !== 'string' || !content.trim()) return null;
+    const trimmed = content.replace(/^\s*```(?:json)?\s*\n?/, '').replace(/\s*```\s*$/, '').trim();
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed.sentenceTranslation === 'string' && parsed.sentenceTranslation.trim()) {
+        return { sentenceTranslation: parsed.sentenceTranslation, alignedSentence: typeof parsed.alignedSentence === 'string' ? parsed.alignedSentence : '' };
+      }
+    } catch { /* JSON is still incomplete */ }
+    const match = /"sentenceTranslation"\s*:\s*"((?:[^"\\]|\\.)*)("?)/.exec(trimmed);
+    if (match && match[1]) {
+      const value = match[1].replace(/\\"/g, '"').replace(/\\\\/g, '\\').replace(/\\n/g, ' ');
+      if (value.trim()) return { sentenceTranslation: value, alignedSentence: '' };
+    }
+    return null;
+  }
+  // Prefers a streaming port when the runtime supports it; falls back to sendMessage (one-shot) otherwise.
+  function requestRetranslate(payload, onPartial) {
+    const api = typeof browser !== 'undefined' ? browser : chrome;
+    if (typeof api.runtime.connect === 'function') {
+      return new Promise(resolve => {
+        let port, settled = false;
+        try { port = api.runtime.connect({ name: 'subplayer-retranslate' }); }
+        catch { resolve(send(payload)); return; }
+        port.onMessage.addListener(event => {
+          if (settled) return;
+          if (event && event.ok && event.partial) { if (onPartial) onPartial(event.partial); return; }
+          settled = true;
+          if (event && event.ok && event.result) resolve({ ok: true, result: event.result });
+          else resolve({ ok: false, error: event && event.error || 'Retranslation failed' });
+        });
+        port.onDisconnect.addListener(() => { if (!settled) { settled = true; resolve({ ok: false, error: 'Retranslation failed' }); } });
+        port.postMessage(payload);
+      });
+    }
+    return send(payload);
   }
   function screenshot(video, sentence, word, caption) {
     try {

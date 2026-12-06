@@ -70,12 +70,6 @@
     return [entry.word.toLowerCase(), posName(entry.pos), senses.slice(0, 3).map(sense => clean(sense.glosses.at(-1))).join(sep), clean(example)].join("\t");
   }
 
-  function accentRank(sound) {
-    if (hasTag(sound.tags, new Set(["US", "General-American", "California", "New-York", "Canada"]))) return 0;
-    if (hasTag(sound.tags, new Set(["UK", "Received-Pronunciation", "Southern-England", "England"]))) return 1;
-    return 2;
-  }
-
   function csvRows(text) {
     const rows = [], row = [];
     let field = "", quoted = false;
@@ -231,22 +225,19 @@
         if (line) await stage.add("simple", line);
       }
       let bytes = 0, reported = 0;
-      onProgress("wiktionary.tsv + audio/index.tsv: 0 MiB");
+      onProgress("wiktionary.tsv: 0 MiB");
       for await (const entry of jsonLines((await request(urls.kaikki)).body, size => {
         bytes += size;
-        if (bytes - reported >= 10 * 1024 * 1024) { reported = bytes; onProgress(`wiktionary.tsv + audio/index.tsv: ${Math.floor(bytes / 1024 / 1024)} MiB`); }
+        if (bytes - reported >= 10 * 1024 * 1024) { reported = bytes; onProgress(`wiktionary.tsv: ${Math.floor(bytes / 1024 / 1024)} MiB`); }
       })) {
         signal?.throwIfAborted();
         if (entry.lang_code !== "en") continue;
         for (const line of wiktionaryLines(entry)) await stage.add("wiktionary", line);
-        if (entry.word) for (const sound of entry.sounds || []) {
-          if (sound.mp3_url) await stage.add("audio", `${entry.word.toLowerCase()}\t${sound.mp3_url}`, accentRank(sound));
-        }
       }
       onProgress("Sorting dictionaries…");
-      for (const type of ["cefr", "frequency", "simple", "wiktionary", "audio"]) {
+      for (const type of ["cefr", "frequency", "simple", "wiktionary"]) {
         signal?.throwIfAborted();
-        const file = await stage.file(type, type === "audio" ? "index.tsv" : `${type}.tsv`, type === "audio", signal);
+        const file = await stage.file(type, `${type}.tsv`, false, signal);
         if (!file.size) throw new Error(`Downloaded dictionary is empty: ${file.name}`);
         files.push(file);
       }
@@ -257,5 +248,5 @@
     }
   }
 
-  globalThis.SubplayerDictionaryInstaller = { download, urls, wiktionaryLines, simpleLine, components, accentRank, csvRows, jsonLines, untar };
+  globalThis.SubplayerDictionaryInstaller = { download, urls, wiktionaryLines, simpleLine, components, csvRows, jsonLines, untar };
 })();

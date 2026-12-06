@@ -64,6 +64,13 @@
   }
 
   async function rowsFor(blob, key) {
+    if (Array.isArray(blob)) {
+      for (const source of blob) {
+        const rows = await rowsFor(source, key);
+        if (rows.length) return rows;
+      }
+      return [];
+    }
     if (!blob || !key) return [];
     let low = 0, high = blob.size;
     while (low < high) {
@@ -190,6 +197,16 @@
     return rows.find(row => row.length > 2 && row[1] === pos)?.[2] || rows.map(row => row[2]).filter(Boolean).sort()[0] || "";
   }
 
+  async function freeLookup(bundle, word) {
+    if (!globalThis.SubplayerFreeDict?.lookup) return null;
+    for (const source of Array.isArray(bundle.freedict) ? bundle.freedict : [bundle.freedict]) {
+      if (!source) continue;
+      const result = await globalThis.SubplayerFreeDict.lookup(source, word);
+      if (result) return result;
+    }
+    return null;
+  }
+
   async function lookup(bundle, rawWord, sentence = "") {
     if (!bundle?.files || typeof rawWord !== "string") return null;
     const word = rawWord.toLowerCase();
@@ -207,7 +224,7 @@
     const prev = wordIndex > 0 ? words[wordIndex - 1] : "";
     let key = word;
     let rows = await rowsFor(bundle.files.wiktionary, key);
-    let freeEntry = bundle.freedict && globalThis.SubplayerFreeDict?.lookup ? await globalThis.SubplayerFreeDict.lookup(bundle.freedict, word) : null;
+    let freeEntry = await freeLookup(bundle, word);
     let usedHeadword = "";
     if (rows.length === 0) {
       usedHeadword = freeEntry?.headword || "";
@@ -259,7 +276,7 @@
       info.level = rank <= 5000 ? "B2" : rank <= 10000 ? "C1" : "C2";
       info.levelEstimated = true;
     }
-    const free = freeEntry || (bundle.freedict && globalThis.SubplayerFreeDict?.lookup ? await globalThis.SubplayerFreeDict.lookup(bundle.freedict, info.lemma || word) : null);
+    const free = freeEntry || await freeLookup(bundle, info.lemma || word);
     if (free) { info.ipa = free.ipa || ""; info.senses = free.senses || []; info.translation = info.senses.find(sense => sense.translations?.length)?.translations?.[0] || ""; }
     if (!info.headword) info.headword = info.lemma;
     info.audioUrl = (await rowsFor(bundle.files.audio, word))[0]?.[1] || (await rowsFor(bundle.files.audio, info.lemma.toLowerCase()))[0]?.[1] || "";

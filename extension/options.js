@@ -21,7 +21,9 @@
   const appearance = document.getElementById("appearance-panel");
   new ResizeObserver(updateNavigation).observe(appearance);
   const SETTINGS_KEY = "enghelperSettings";
-  const defaults = { openRouterKey: "", openRouterModel: "", ankiDeck: "Mining", ankiModel: "Lapis", ankiKey: "" };
+  const PROFILES_KEY = "translationProfiles";
+  const apiFields = ["translationUrl", "openRouterKey", "openRouterModel"];
+  const defaults = { translationUrl: "https://openrouter.ai/api/v1/chat/completions", openRouterKey: "", openRouterModel: "", ankiDeck: "Mining", ankiModel: "Lapis", ankiKey: "" };
   const form = document.getElementById("settings-form");
   const fields = Object.fromEntries(Array.from(form.elements).filter(element => element.name).map(element => [element.name, element]));
   const settingsFields = document.getElementById("settings-fields");
@@ -35,6 +37,15 @@
   const installButton = document.getElementById("install-dictionaries");
   const cancelInstall = document.getElementById("cancel-install");
   const installProgress = document.getElementById("install-progress");
+  const manageButton = document.getElementById("manage-dictionaries");
+  const profileSelect = document.getElementById("service-profile");
+  const profileName = document.getElementById("profile-name");
+  const providerSelect = document.getElementById("translation-provider");
+  const saveProfile = document.getElementById("save-profile");
+  const updateProfile = document.getElementById("update-profile");
+  const deleteProfile = document.getElementById("delete-profile");
+  let profiles = [];
+  let selectedProfile = "";
   let installController;
   const translations = {
     "Subplayer — Settings": "Subplayer — Настройки",
@@ -48,17 +59,20 @@
     "Dictionary type": "Тип словаря", "Detect from filename / JSON or TSV": "Определить по имени / JSON или TSV",
     "Frequency (frequency.tsv)": "Частотность (frequency.tsv)", "Pronunciations (audio/index.tsv)": "Произношение (audio/index.tsv)",
     "Install dictionaries": "Установка словарей", "Install / restore dictionaries": "Установить / восстановить словари", "Cancel": "Отмена",
-    "Download the complete EngHelper set: FreeDict, Wiktionary, Simple English, CEFR, frequency and pronunciation index. The English dump is about 3.3 GB; keep this tab open. Reinstalling restores the original dictionaries and removes custom overrides. MP3 pronunciations are downloaded on demand.": "Загрузить полный набор EngHelper: FreeDict, Wiktionary, Simple English, CEFR, частотность и индекс произношений. Английский дамп занимает около 3,3 ГБ; не закрывайте вкладку. Повторная установка восстанавливает исходные словари и удаляет пользовательские замены. MP3 произношений загружаются по запросу.",
+    "Download the complete EngHelper set: FreeDict, Wiktionary, Simple English, CEFR and frequency dictionaries. Pronunciation files are not installed; import an audio index file manually if needed. The English dump is about 3.3 GB; keep this tab open. Reinstalling restores the original dictionaries and removes custom overrides.": "Загрузить полный набор EngHelper: FreeDict, Wiktionary, Simple English, CEFR и частотность. Файлы произношения не устанавливаются; при необходимости импортируйте индекс аудио вручную. Английский дамп занимает около 3,3 ГБ; не закрывайте вкладку. Повторная установка восстанавливает исходные словари и удаляет пользовательские замены.",
     "Choose dictionary files first.": "Сначала выберите файлы словаря.", "Installing dictionaries…": "Установка словарей…", "Sorting dictionaries…": "Сортировка словарей…",
     "Dictionaries installed.": "Словари установлены.", "Installation cancelled; previous dictionaries retained.": "Установка отменена; предыдущие словари сохранены.",
     "Could not install dictionaries.": "Не удалось установить словари.",
     "Importing dictionaries…": "Импорт словарей…",
     "Deck": "Колода", "Note type": "Тип записи", "AnkiConnect key": "Ключ AnkiConnect",
-    "Sentence context is sent to Yandex for English–Russian translation, even without an OpenRouter key.": "Контекст предложения отправляется в Яндекс для перевода с английского на русский, даже без ключа OpenRouter.",
-    "OpenRouter translation": "Перевод через OpenRouter", "OpenRouter API key": "API-ключ OpenRouter",
-    "The key is stored locally in your browser profile without encryption. Only pressing ↻ sends the selected word, sentence and recent translations to OpenRouter; normal lookup uses dictionaries and Yandex.": "Ключ хранится в профиле браузера без шифрования. Только нажатие ↻ отправляет выбранное слово, предложение и предыдущие переводы в OpenRouter; обычный поиск использует словари и Яндекс.",
-    "OpenRouter model": "Модель OpenRouter", "Enter a model ID": "Введите идентификатор модели",
-    "Separate fallback model IDs with semicolons (;).": "Разделяйте идентификаторы резервных моделей точкой с запятой (;).",
+    "Sentence context is sent to Yandex for English–Russian translation, even without a translation API key.": "Контекст предложения отправляется в Яндекс для перевода с английского на русский, даже без ключа API перевода.",
+    "Retranslation API": "API повторного перевода", "API URL": "URL API",
+    "Enter the chat completions API URL": "Введите URL чат-API перевода",
+    "Base URL of the OpenAI-compatible chat API. OpenRouter is the default; for TokenHarbor use https://tokenharbor.ai/v1 with a thk_… key.": "Базовый URL OpenAI-совместимого чат-API. По умолчанию OpenRouter; для TokenHarbor используйте https://tokenharbor.ai/v1 с ключом thk_….",
+    "API key": "API-ключ",
+    "The key is stored locally in your browser profile without encryption. Only pressing ↻ sends the selected word, sentence and recent translations to this API; normal lookup uses dictionaries and Yandex.": "Ключ хранится в профиле браузера без шифрования. Только нажатие ↻ отправляет выбранное слово, предложение и предыдущие переводы в этот API; обычный поиск использует словари и Яндекс.",
+    "Model IDs": "Идентификаторы моделей", "Enter model IDs": "Введите идентификаторы моделей",
+    "Separate fallback model IDs with semicolons (;). OpenRouter IDs look like provider/model; TokenHarbor IDs are plain names.": "Разделяйте идентификаторы резервных моделей точкой с запятой (;). В OpenRouter они выглядят как провайдер/модель; в TokenHarbor — просто имена.",
     "Connection status": "Состояние подключений", "Check AnkiConnect availability, local dictionary status, and translation settings.": "Проверить AnkiConnect, состояние локального словаря и настройки перевода.",
     "Check services": "Проверить сервисы", "Save settings": "Сохранить настройки", "Settings sections": "Разделы настроек",
     "Language saved.": "Язык сохранён.", "Settings saved.": "Настройки сохранены.",
@@ -76,7 +90,16 @@
     "Dictionary must contain 1–100000 entries": "Словарь должен содержать от 1 до 100 000 записей",
     "Dictionary contains duplicate words (case-insensitive)": "В словаре есть повторяющиеся слова (без учёта регистра)",
     "Dictionary word is required": "Для записи словаря требуется слово", "Invalid dictionary entry": "Некорректная запись словаря",
-    "Dictionary audio must be base64 MP3 data": "Аудио словаря должно быть MP3 в формате base64"
+    "Dictionary audio must be base64 MP3 data": "Аудио словаря должно быть MP3 в формате base64",
+    "Configure installed and enabled dictionaries…": "Настроить установленные и включённые словари…",
+    "Saved configuration": "Сохранённая конфигурация", "Current configuration": "Текущая конфигурация",
+    "Configuration name": "Название конфигурации", "Save new configuration": "Сохранить новую конфигурацию",
+    "Update selected": "Обновить выбранную", "Delete selected": "Удалить выбранную", "Provider": "Провайдер", "Custom API": "Другой API",
+    "Selecting a configuration applies its API URL, key and models immediately. Save new configuration creates a separate copy; Update selected replaces it. Keys in saved configurations are stored locally without encryption. Deleting a configuration keeps the current API settings.": "Выбор конфигурации сразу применяет её URL API, ключ и модели. Сохранение новой создаёт отдельную копию; обновление заменяет выбранную. Ключи конфигураций хранятся локально без шифрования. Удаление конфигурации не меняет текущие настройки API.",
+    "Enter a configuration name.": "Введите название конфигурации.", "Configuration saved.": "Конфигурация сохранена.",
+    "Configuration applied.": "Конфигурация применена.", "Configuration deleted; current API settings kept.": "Конфигурация удалена; текущие настройки API сохранены.",
+    "Could not save configuration.": "Не удалось сохранить конфигурацию.", "Could not apply configuration.": "Не удалось применить конфигурацию.",
+    "Could not delete configuration.": "Не удалось удалить конфигурацию.", "Error": "Ошибка"
 
   };
   let language = "en";
@@ -114,6 +137,8 @@
     for (const element of document.querySelectorAll("[data-i18n-placeholder]")) element.placeholder = t(element.dataset.i18nPlaceholder);
     for (const element of document.querySelectorAll("[data-i18n-aria]")) element.setAttribute("aria-label", t(element.dataset.i18nAria));
     showDictionaryStatus(dictionaryInfo);
+    renderProfiles();
+    if (status.dataset.severity) severity(status, status.dataset.severity);
   }
   const languageSelect = document.getElementById("settings-language");
   function setLanguage(value) {
@@ -125,22 +150,31 @@
     languageSelect.value = saved.settingsLanguage === "ru" ? "ru" : "en";
     setLanguage(languageSelect.value);
     languageSelect.disabled = false;
-  }).catch(error => report(error.message || "Could not load language."));
+  }).catch(error => report(error.message || "Could not load language.", "error"));
   languageSelect.addEventListener("change", async () => {
     try {
       await browser.storage.local.set({ settingsLanguage: languageSelect.value });
       setLanguage(languageSelect.value);
       report("Language saved.");
-    } catch (error) { report(error.message || "Could not save language."); }
+    } catch (error) { report(error.message || "Could not save language.", "error"); }
   });
 
-  function report(message) { status.textContent = translatedError(message); }
+  function severity(element, value) {
+    element.dataset.severity = value;
+    element.dataset.label = value === "error" ? t("Error") : value === "warning" ? t("Warning") : "";
+    element.setAttribute("role", value === "error" ? "alert" : "status");
+  }
+  function report(message, level = "info") {
+    status.textContent = translatedError(message);
+    severity(status, level);
+  }
   function showDictionaryStatus(info) {
     dictionaryInfo = info;
     dictionaryStatus.textContent = info && info.count
       ? `${info.name || (language === "ru" ? "Словарь" : "Dictionary")}: ${countEntries(info.count)}`
       : t("No dictionary imported.");
     if (info?.warnings?.length) dictionaryStatus.textContent += ` ${t("Warning")}: ${info.warnings.map(translatedError).join("; ")}`;
+    severity(dictionaryStatus, info?.warnings?.length ? "warning" : "info");
     clearButton.disabled = !info || !info.count;
     dictionaryFiles.replaceChildren(...(info?.files || []).map(file => {
       const item = document.createElement("li");
@@ -154,17 +188,104 @@
       showDictionaryStatus(await globalThis.SubplayerDictionary.status());
     } catch (error) {
       dictionaryStatus.textContent = translatedError(error.message || "Could not read dictionary status.");
+      severity(dictionaryStatus, "error");
       clearButton.disabled = true;
     }
   }
+
+  document.addEventListener("dictionarychange", refreshDictionaryStatus);
+
+  function providerFor(url) {
+    if (/^https:\/\/openrouter\.ai(?:\/|$)/i.test(url)) return "openrouter";
+    if (/^https:\/\/tokenharbor\.ai(?:\/|$)/i.test(url)) return "tokenharbor";
+    return "custom";
+  }
+  function renderProfiles() {
+    profileSelect.replaceChildren(new Option(t("Current configuration"), ""), ...profiles.map(profile => {
+      const provider = providerFor(profile.translationUrl);
+      return new Option(`${profile.name} — ${provider === "custom" ? t("Custom API") : provider === "openrouter" ? "OpenRouter" : "TokenHarbor"}`, profile.id);
+    }));
+    profileSelect.value = selectedProfile;
+    updateProfile.disabled = deleteProfile.disabled = !selectedProfile;
+  }
+  function profileBusy(busy) {
+    settingsFields.disabled = busy;
+    profileSelect.disabled = saveProfile.disabled = busy;
+    updateProfile.disabled = deleteProfile.disabled = busy || !selectedProfile;
+  }
+  function currentApi() {
+    return Object.fromEntries(apiFields.map(key => [key, fields[key].value.trim()]));
+  }
+  async function storeProfiles(nextProfiles, nextSelected, api) {
+    const values = { [PROFILES_KEY]: { profiles: nextProfiles, selectedId: nextSelected } };
+    if (api) {
+      const saved = await browser.storage.local.get(SETTINGS_KEY);
+      values[SETTINGS_KEY] = { ...defaults, ...saved[SETTINGS_KEY], ...api };
+    }
+    await browser.storage.local.set(values);
+    profiles = nextProfiles;
+    selectedProfile = nextSelected;
+    renderProfiles();
+  }
+  providerSelect.addEventListener("change", () => {
+    if (providerSelect.value === "openrouter") fields.translationUrl.value = defaults.translationUrl;
+    else if (providerSelect.value === "tokenharbor") fields.translationUrl.value = "https://tokenharbor.ai/v1";
+  });
+  fields.translationUrl.addEventListener("input", () => { providerSelect.value = providerFor(fields.translationUrl.value.trim()); });
+  profileSelect.addEventListener("change", async () => {
+    const profile = profiles.find(item => item.id === profileSelect.value);
+    const nextSelected = profile?.id || "";
+    profileBusy(true);
+    try {
+      const api = profile && Object.fromEntries(apiFields.map(key => [key, profile[key]]));
+      await storeProfiles(profiles, nextSelected, api);
+      if (profile) {
+        apiFields.forEach(key => { fields[key].value = profile[key]; });
+        providerSelect.value = providerFor(profile.translationUrl);
+        profileName.value = profile.name;
+        report("Configuration applied.");
+      } else profileName.value = "";
+    } catch (error) {
+      profileSelect.value = selectedProfile;
+      report(error.message || "Could not apply configuration.", "error");
+    } finally { profileBusy(false); }
+  });
+  async function saveConfiguration(replace) {
+    const name = profileName.value.trim();
+    if (!name) { report("Enter a configuration name.", "warning"); profileName.focus(); return; }
+    const api = currentApi();
+    const profile = { id: replace ? selectedProfile : Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"), name, ...api };
+    const nextProfiles = replace ? profiles.map(item => item.id === selectedProfile ? profile : item) : [...profiles, profile];
+    profileBusy(true);
+    try {
+      await storeProfiles(nextProfiles, profile.id, api);
+      report("Configuration saved.");
+    } catch (error) { report(error.message || "Could not save configuration.", "error"); }
+    finally { profileBusy(false); }
+  }
+  saveProfile.addEventListener("click", () => saveConfiguration(false));
+  updateProfile.addEventListener("click", () => saveConfiguration(true));
+  deleteProfile.addEventListener("click", async () => {
+    profileBusy(true);
+    try {
+      await storeProfiles(profiles.filter(profile => profile.id !== selectedProfile), "");
+      profileName.value = "";
+      report("Configuration deleted; current API settings kept.");
+    } catch (error) { report(error.message || "Could not delete configuration.", "error"); }
+    finally { profileBusy(false); }
+  });
 
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const settings = Object.fromEntries(Object.keys(defaults).map(key => [key, fields[key].value.trim()]));
     try {
-      await browser.storage.local.set({ [SETTINGS_KEY]: settings });
+      const profile = profiles.find(item => item.id === selectedProfile);
+      const nextSelected = profile && apiFields.every(key => profile[key] === settings[key]) ? selectedProfile : "";
+      await browser.storage.local.set({ [SETTINGS_KEY]: settings, [PROFILES_KEY]: { profiles, selectedId: nextSelected } });
+      selectedProfile = nextSelected;
+      renderProfiles();
       report("Settings saved.");
-    } catch (error) { report(error.message || "Could not save settings."); }
+    } catch (error) { report(error.message || "Could not save settings.", "error"); }
   });
 
   document.getElementById("test-connection").addEventListener("click", async event => {
@@ -179,14 +300,15 @@
       const dictionaryCount = Number.isFinite(result.dictionary && result.dictionary.count) ? result.dictionary.count : 0;
       const translation = result.translationConfigured ? "configured" : "not configured";
       const details = `${t("AnkiConnect")}: ${t(anki)}; ${t("dictionary")}: ${countEntries(dictionaryCount)}; ${t("translation")}: ${t(translation)}.`;
-      report([details, result.warning ? `${t("Warning")}: ${translatedError(result.warning)}` : ""].filter(Boolean).join(" "));
-    } catch (error) { report(error.message || "EngHelper connection failed."); }
+      report([details, result.warning ? `${t("Warning")}: ${translatedError(result.warning)}` : ""].filter(Boolean).join(" "), result.warning || !result.export || !dictionaryCount || !result.translationConfigured ? "warning" : "info");
+    } catch (error) { report(error.message || "EngHelper connection failed.", "error"); }
     finally { button.disabled = false; }
   });
 
   function dictionaryBusy(busy) {
     importButton.disabled = busy;
     installButton.disabled = busy;
+    manageButton.disabled = busy;
     dictionaryType.disabled = busy;
     file.disabled = busy;
     clearButton.disabled = busy || !dictionaryInfo?.count;
@@ -202,7 +324,7 @@
       showDictionaryStatus(result);
       report("Dictionaries installed.");
     } catch (error) {
-      report(error.name === "AbortError" ? "Installation cancelled; previous dictionaries retained." : error.message || "Could not install dictionaries.");
+      report(error.name === "AbortError" ? "Installation cancelled; previous dictionaries retained." : error.message || "Could not install dictionaries.", error.name === "AbortError" ? "warning" : "error");
     } finally {
       installController = null;
       cancelInstall.hidden = true;
@@ -212,7 +334,7 @@
   });
 
   importButton.addEventListener("click", async () => {
-    if (!file.files?.length) { report("Choose dictionary files first."); return; }
+    if (!file.files?.length) { report("Choose dictionary files first.", "warning"); return; }
     dictionaryBusy(true);
     try {
       if (!globalThis.SubplayerDictionary) throw new Error("Dictionary tools are unavailable.");
@@ -221,7 +343,7 @@
       report(language === "ru"
         ? `Импортировано ${result.count} ${entryNoun(result.count)} из ${result.name}.`
         : `Imported ${result.count} entries from ${result.name}.`);
-    } catch (error) { report(error.message || "Could not import dictionary."); }
+    } catch (error) { report(error.message || "Could not import dictionary.", "error"); }
     finally { dictionaryBusy(false); file.value = ""; }
   });
 
@@ -232,7 +354,7 @@
       await globalThis.SubplayerDictionary.clear();
       await refreshDictionaryStatus();
       report("Local dictionary cleared.");
-    } catch (error) { report(error.message || "Could not clear dictionary."); }
+    } catch (error) { report(error.message || "Could not clear dictionary.", "error"); }
     finally { await refreshDictionaryStatus(); dictionaryBusy(false); }
   });
 

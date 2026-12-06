@@ -158,16 +158,21 @@ test('default installation streams and sorts every reference dictionary, support
       return SubplayerDictionary.installDefaults(message => window.progress.push(message));
     });
     assert.equal(initial.mode, 'enghelper');
-    assert.deepEqual(initial.files.map(file => file.name).sort(), ['audio/index.tsv', 'cefr.tsv', 'eng-rus.dict', 'eng-rus.idx', 'eng-rus.ifo', 'frequency.tsv', 'simple.tsv', 'wiktionary.tsv']);
+    assert.deepEqual(initial.files.map(file => file.name).sort(), ['cefr.tsv', 'eng-rus.dict', 'eng-rus.idx', 'eng-rus.ifo', 'frequency.tsv', 'simple.tsv', 'wiktionary.tsv']);
     assert.ok(initial.files.every(file => file.size > 0));
     const book = await page.evaluate(() => SubplayerDictionary.lookup('book', 'a book'));
     assert.equal(book.definition, 'A simple book.');
     assert.equal(book.translation, 'книга');
     assert.equal(book.level, 'A1');
-    assert.match(book.audioUrl, /book-us\.mp3$/);
+    assert.equal(book.audioUrl, '');
     assert.equal((await page.evaluate(() => SubplayerDictionary.lookup('zebra'))).level, 'C1');
     assert.equal(await page.evaluate(() => SubplayerDictionary.lookup('ignored')), null);
     assert.ok((await page.evaluate(() => window.progress)).includes('Sorting dictionaries…'));
+    assert.equal((await page.evaluate(() => window.progress)).some(item => item.includes('audio/index.tsv')), false);
+
+    await page.evaluate(() => SubplayerDictionary.importFiles([new File(['book\thttps://upload.wikimedia.org/wikipedia/commons/a/a1/custom.mp3\n'], 'custom.tsv')], 'audio'));
+    assert.match((await page.evaluate(() => SubplayerDictionary.lookup('book', 'a book'))).audioUrl, /custom\.mp3$/);
+    assert.equal((await page.evaluate(() => SubplayerDictionary.status())).files.length, 8);
 
     await page.evaluate(() => SubplayerDictionary.importFiles([new File(['book\tnoun\tA replaced definition.\tReplacement example.\n'], 'custom.tsv')], 'simple'));
     assert.equal((await page.evaluate(() => SubplayerDictionary.lookup('book', 'a book'))).definition, 'A replaced definition.');
@@ -212,6 +217,7 @@ test('default installation streams and sorts every reference dictionary, support
     assert.equal((await page.evaluate(() => SubplayerDictionary.lookup('zebra'))).level, 'C1');
     await page.evaluate(() => SubplayerDictionary.installDefaults());
     assert.equal((await page.evaluate(() => SubplayerDictionary.lookup('book', 'a book'))).definition, 'A simple book.');
+    assert.match((await page.evaluate(() => SubplayerDictionary.lookup('book', 'a book'))).audioUrl, /custom\.mp3$/);
     assert.equal((await page.evaluate(() => SubplayerDictionary.status())).files.length, 8);
     await page.waitForFunction(async () => !(await indexedDB.databases()).some(db => db.name.startsWith('subplayer-dictionary-install-')));
   } finally { await browser.close(); }

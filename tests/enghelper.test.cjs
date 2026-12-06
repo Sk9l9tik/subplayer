@@ -98,6 +98,43 @@ test('binary search reads bounded slices and resolves POS, forms, simple definit
   assert.ok(files.every(file => file.requests.every(([start, end]) => end - start <= 4096)));
 });
 
+test('Simple English and CEFR override formal glosses and frequency estimates for each matching part of speech', async () => {
+  const engine = loadEngine();
+  const wiktionary = trackedFile('wiktionary.tsv', [
+    'first\tadjective\t\t\t\t\t\t\tPreceding all others of a series or kind; the ordinal of one; earliest.',
+    'first\tadverb\t\t\t\t\t\t\tBefore anything else; firstly.',
+    'first\tnoun\t\t\t\t\t\t\tThe person or thing in the first position.'
+  ].join('\n') + '\n');
+  const simple = trackedFile('simple.tsv', [
+    "first\tadjective\tHappening or coming before all other similar things or people.\tI don't like the job much at first.",
+    'first\tadverb\tBefore anyone/anything else.\tShe regarded herself, first and last, as a musician.',
+    'first\tnoun\tA first is something that has not happened before.\tWell, that is a first.'
+  ].join('\n') + '\n');
+  const cefr = trackedFile('cefr.tsv', 'first\tadjective\tA1\nfirst\tadverb\tA1\n');
+  const frequency = trackedFile('frequency.tsv', 'first\t12001\n');
+  const bundle = await engine.prepare([wiktionary, simple, cefr, frequency]);
+  const nounBundle = await engine.prepare([
+    trackedFile('wiktionary.tsv', 'first\tnoun\t\t\t\t\t\t\tThe person or thing in the first position.\n'), simple, cefr, frequency
+  ]);
+  for (const [source, pos, definition] of [
+    [bundle, 'adjective', 'Happening or coming before all other similar things or people.'],
+    [nounBundle, 'noun', 'A first is something that has not happened before.']
+  ]) {
+    const result = await engine.lookup(source, 'first', 'The first thing.');
+    assert.equal(result.pos, pos);
+    assert.equal(result.definition, definition);
+    assert.ok(result.example);
+    assert.equal(result.level, 'A1');
+    assert.equal(result.levelEstimated, false);
+  }
+  const missingSources = await engine.prepare([wiktionary, frequency]);
+  const fallback = await engine.lookup(missingSources, 'first', 'The first thing.');
+  assert.equal(fallback.definition, '');
+  assert.equal(fallback.level, 'C2');
+  assert.equal(fallback.levelEstimated, true);
+  assert.match(missingSources.warnings[0], /simple.tsv, cefr.tsv/);
+});
+
 test('FreeDict metadata and senses are incorporated without changing lexical data', async () => {
   let received;
   const free = { prepare: async files => ({ format: 'stardict-h', count: files.length }), lookup: async (_bundle, word) => {
@@ -143,9 +180,6 @@ test('installer conversion matches reference forms, labels, synonyms, components
   assert.equal(engine.simpleLine({ word: 'Book', pos: 'noun', senses: [{ glosses: ['A book.'], examples: [{ text: 'Read  a book.' }] }] }), 'book\tnoun\tA book.\tRead a book.');
   assert.equal(engine.simpleLine({ word: 'Books', pos: 'noun', senses: [{ tags: ['form-of'], glosses: ['plural of book'] }] }), '');
   assert.equal(engine.wiktionaryLines({ word: 'Name', pos: 'name' }).length, 0);
-  assert.equal(engine.accentRank({ tags: ['US'] }), 0);
-  assert.equal(engine.accentRank({ tags: ['UK'] }), 1);
-  assert.equal(engine.accentRank({ tags: [] }), 2);
 });
 
 test('installer parses quoted CEFR CSV and incrementally decodes JSONL across UTF-8 boundaries', async () => {

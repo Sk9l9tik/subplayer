@@ -5,11 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title data-i18n="Subplayer — Settings">Subplayer — Settings</title>
   <link rel="stylesheet" href="options.css">
+  <link rel="stylesheet" href="dictionary-manager.css">
   <script src="freedict.js" defer></script>
   <script src="enghelper.js" defer></script>
   <script src="vendor/xz.js" defer></script>
   <script src="dictionary-install.js" defer></script>
   <script src="dictionary.js" defer></script>
+  <script src="dictionary-manager.js" defer></script>
   <script src="options.js" defer></script>
 </head>
 <body>
@@ -54,6 +56,7 @@
 
     <section id="dictionaries" aria-labelledby="dictionary-heading" tabindex="-1">
       <h2 id="dictionary-heading" data-i18n="Dictionaries">Dictionaries</h2>
+      <button id="manage-dictionaries" class="dictionary-settings" type="button" data-i18n="Configure installed and enabled dictionaries…">Configure installed and enabled dictionaries…<span aria-hidden="true">›</span></button>
       <p class="help" data-i18n="Import dictionaries from files. Only the selected type is replaced; other installed dictionaries are kept.">Import dictionaries from files. Only the selected type is replaced; other installed dictionaries are kept.</p>
       <label for="dictionary-type" data-i18n="Dictionary type">Dictionary type</label>
       <select id="dictionary-type">
@@ -72,7 +75,7 @@
         <button id="clear-dictionary" type="button" class="secondary" data-i18n="Clear dictionary">Clear dictionary</button>
       </div>
       <h3 data-i18n="Install dictionaries">Install dictionaries</h3>
-      <p class="help" data-i18n="Download the complete EngHelper set: FreeDict, Wiktionary, Simple English, CEFR, frequency and pronunciation index. The English dump is about 3.3 GB; keep this tab open. Reinstalling restores the original dictionaries and removes custom overrides. MP3 pronunciations are downloaded on demand.">Download the complete EngHelper set: FreeDict, Wiktionary, Simple English, CEFR, frequency and pronunciation index. The English dump is about 3.3 GB; keep this tab open. Reinstalling restores the original dictionaries and removes custom overrides. MP3 pronunciations are downloaded on demand.</p>
+      <p class="help" data-i18n="Download the complete EngHelper set: FreeDict, Wiktionary, Simple English, CEFR and frequency dictionaries. Pronunciation files are not installed; import an audio index file manually if needed. The English dump is about 3.3 GB; keep this tab open. Reinstalling restores the original dictionaries and removes custom overrides.">Download the complete EngHelper set: FreeDict, Wiktionary, Simple English, CEFR and frequency dictionaries. Pronunciation files are not installed; import an audio index file manually if needed. The English dump is about 3.3 GB; keep this tab open. Reinstalling restores the original dictionaries and removes custom overrides.</p>
       <div class="actions">
         <button id="install-dictionaries" type="button" data-i18n="Install / restore dictionaries">Install / restore dictionaries</button>
         <button id="cancel-install" type="button" class="secondary" data-i18n="Cancel" hidden>Cancel</button>
@@ -96,14 +99,29 @@
 
         <section id="services" aria-labelledby="services-heading" tabindex="-1">
           <h2 id="services-heading" data-i18n="Services">Services</h2>
-          <p class="help" data-i18n="Sentence context is sent to Yandex for English–Russian translation, even without an OpenRouter key.">Sentence context is sent to Yandex for English–Russian translation, even without an OpenRouter key.</p>
-          <h3 data-i18n="OpenRouter translation">OpenRouter translation</h3>
-          <label for="openrouter-key" data-i18n="OpenRouter API key">OpenRouter API key</label>
+          <p class="help" data-i18n="Sentence context is sent to Yandex for English–Russian translation, even without a translation API key.">Sentence context is sent to Yandex for English–Russian translation, even without a translation API key.</p>
+          <h3 data-i18n="Retranslation API">Retranslation API</h3>
+          <label for="service-profile" data-i18n="Saved configuration">Saved configuration</label>
+          <select id="service-profile"><option value="" data-i18n="Current configuration">Current configuration</option></select>
+          <label for="profile-name" data-i18n="Configuration name">Configuration name</label>
+          <input id="profile-name" type="text" maxlength="80" autocomplete="off">
+          <div class="actions profile-actions">
+            <button id="save-profile" type="button" data-i18n="Save new configuration">Save new configuration</button>
+            <button id="update-profile" type="button" class="secondary" data-i18n="Update selected">Update selected</button>
+            <button id="delete-profile" type="button" class="secondary" data-i18n="Delete selected">Delete selected</button>
+          </div>
+          <p class="help" data-i18n="Selecting a configuration applies its API URL, key and models immediately. Save new configuration creates a separate copy; Update selected replaces it. Keys in saved configurations are stored locally without encryption. Deleting a configuration keeps the current API settings.">Selecting a configuration applies its API URL, key and models immediately. Save new configuration creates a separate copy; Update selected replaces it. Keys in saved configurations are stored locally without encryption. Deleting a configuration keeps the current API settings.</p>
+          <label for="translation-provider" data-i18n="Provider">Provider</label>
+          <select id="translation-provider"><option value="openrouter">OpenRouter</option><option value="tokenharbor">TokenHarbor</option><option value="custom" data-i18n="Custom API">Custom API</option></select>
+          <label for="translation-url" data-i18n="API URL">API URL</label>
+          <input id="translation-url" name="translationUrl" type="text" autocomplete="off" spellcheck="false" placeholder="https://openrouter.ai/api/v1/chat/completions" data-i18n-placeholder="Enter the chat completions API URL">
+          <p class="help" data-i18n="Base URL of the OpenAI-compatible chat API. OpenRouter is the default; for TokenHarbor use https://tokenharbor.ai/v1 with a thk_… key.">Base URL of the OpenAI-compatible chat API. OpenRouter is the default; for TokenHarbor use https://tokenharbor.ai/v1 with a thk_… key.</p>
+          <label for="openrouter-key" data-i18n="API key">API key</label>
           <input id="openrouter-key" name="openRouterKey" type="password" autocomplete="off" spellcheck="false">
-          <p class="help" data-i18n="The key is stored locally in your browser profile without encryption. Only pressing ↻ sends the selected word, sentence and recent translations to OpenRouter; normal lookup uses dictionaries and Yandex.">The key is stored locally in your browser profile without encryption. Only pressing ↻ sends the selected word, sentence and recent translations to OpenRouter; normal lookup uses dictionaries and Yandex.</p>
-          <label for="openrouter-model" data-i18n="OpenRouter model">OpenRouter model</label>
-          <input id="openrouter-model" name="openRouterModel" type="text" autocomplete="off" placeholder="Enter a model ID" data-i18n-placeholder="Enter a model ID">
-          <p class="help" data-i18n="Separate fallback model IDs with semicolons (;).">Separate fallback model IDs with semicolons (;).</p>
+          <p class="help" data-i18n="The key is stored locally in your browser profile without encryption. Only pressing ↻ sends the selected word, sentence and recent translations to this API; normal lookup uses dictionaries and Yandex.">The key is stored locally in your browser profile without encryption. Only pressing ↻ sends the selected word, sentence and recent translations to this API; normal lookup uses dictionaries and Yandex.</p>
+          <label for="openrouter-model" data-i18n="Model IDs">Model IDs</label>
+          <input id="openrouter-model" name="openRouterModel" type="text" autocomplete="off" placeholder="Enter model IDs" data-i18n-placeholder="Enter model IDs">
+          <p class="help" data-i18n="Separate fallback model IDs with semicolons (;). OpenRouter IDs look like provider/model; TokenHarbor IDs are plain names.">Separate fallback model IDs with semicolons (;). OpenRouter IDs look like provider/model; TokenHarbor IDs are plain names.</p>
           <h3 data-i18n="Connection status">Connection status</h3>
           <p class="help" data-i18n="Check AnkiConnect availability, local dictionary status, and translation settings.">Check AnkiConnect availability, local dictionary status, and translation settings.</p>
           <button id="test-connection" type="button" data-i18n="Check services">Check services</button>

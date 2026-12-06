@@ -29,7 +29,7 @@ async function launch() {
     window.SubplayerDictionary = {
       status: async () => structuredClone(window.dictionary),
       importFiles: async (files, type) => { window.importedNames = Array.from(files, file => file.name); window.importedType = type; window.dictionary = { name: files[0].name, count: 3 }; return structuredClone(window.dictionary); },
-      installDefaults: async progress => { progress('wiktionary.tsv + audio/index.tsv: 10 MiB'); window.dictionary = { name: 'Dictionaries', count: 6, files: [{ name: 'wiktionary.tsv', size: 1234 }, { name: 'audio/index.tsv', size: 500 }] }; return structuredClone(window.dictionary); },
+      installDefaults: async progress => { progress('wiktionary.tsv: 10 MiB'); window.dictionary = { name: 'Dictionaries', count: 6, files: [{ name: 'wiktionary.tsv', size: 1234 }, { name: 'frequency.tsv', size: 500 }] }; return structuredClone(window.dictionary); },
       clear: async () => { window.dictionary = { name: '', count: 0 }; }
     };
   });
@@ -41,22 +41,24 @@ async function launch() {
 test('options load and save local settings without inventing an OpenRouter model', async () => {
   const { browser, page } = await launch();
   try {
-    const key = page.getByLabel('OpenRouter API key');
-    const model = page.getByLabel('OpenRouter model');
+    const key = page.getByLabel('API key');
+    const model = page.getByLabel('Model IDs');
+    const url = page.getByLabel('API URL');
     assert.equal(await key.inputValue(), 'old-key');
     assert.equal(await model.inputValue(), '', 'model remains blank when no model has been configured');
+    assert.equal(await url.inputValue(), 'https://openrouter.ai/api/v1/chat/completions', 'API URL defaults to OpenRouter');
     assert.equal(await page.getByLabel('Deck').inputValue(), 'My Deck');
     assert.equal(await page.getByLabel('Note type').inputValue(), 'Basic');
     assert.equal(await page.locator('#dictionary-status').textContent(), 'Starter: 2 entries');
-    assert.match(await page.locator('#services .help').nth(1).textContent(), /stored locally.*without encryption/i);
-    assert.match(await page.locator('#services .help').nth(1).textContent(), /Only pressing ↻.*word, sentence and recent translations to OpenRouter/i);
+    assert.match(await page.locator('#services .help').nth(2).textContent(), /stored locally.*without encryption/i);
+    assert.match(await page.locator('#services .help').nth(2).textContent(), /Only pressing ↻.*word, sentence and recent translations to this API/i);
 
     await model.fill('provider/model-choice');
     await page.getByLabel('Deck').fill('Mining');
     await page.getByRole('button', { name: 'Save settings', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'Settings saved.' }).waitFor();
     assert.deepEqual(await page.evaluate(() => window.saved.enghelperSettings), {
-      openRouterKey: 'old-key', openRouterModel: 'provider/model-choice', ankiDeck: 'Mining', ankiModel: 'Basic', ankiKey: 'anki-secret'
+      translationUrl: 'https://openrouter.ai/api/v1/chat/completions', openRouterKey: 'old-key', openRouterModel: 'provider/model-choice', ankiDeck: 'Mining', ankiModel: 'Basic', ankiKey: 'anki-secret'
     });
   } finally { await browser.close(); }
 });
@@ -66,7 +68,9 @@ test('dictionary installation lists files and typed import forwards the selected
   try {
     await page.locator('#install-dictionaries').click();
     await page.locator('#status').filter({ hasText: 'Dictionaries installed.' }).waitFor();
-    assert.deepEqual(await page.locator('#dictionary-files li').allTextContents(), ['wiktionary.tsv — 0.00 MiB', 'audio/index.tsv — 0.00 MiB']);
+    assert.deepEqual(await page.locator('#dictionary-files li').allTextContents(), ['wiktionary.tsv — 0.00 MiB', 'frequency.tsv — 0.00 MiB']);
+    assert.match(await page.locator('#dictionaries p[data-i18n^="Download the complete EngHelper set"]').textContent(), /Pronunciation files are not installed/i);
+    assert.equal(await page.locator('#dictionary-type option[value="audio"]').count(), 1, 'manual pronunciation index import remains available');
     assert.equal(await page.locator('#enghelper-folder').count(), 0);
     await page.locator('#dictionary-type').selectOption('simple');
     await page.locator('#dictionary-file').setInputFiles({ name: 'mine.tsv', mimeType: 'text/plain', buffer: Buffer.from('book\tnoun\tprinted work\n') });
@@ -75,7 +79,7 @@ test('dictionary installation lists files and typed import forwards the selected
     assert.deepEqual(await page.evaluate(() => window.importedNames), ['mine.tsv']);
     assert.equal(await page.evaluate(() => window.importedType), 'simple');
     assert.equal(await page.locator('#clear-dictionary').isEnabled(), true);
-    assert.match(await page.locator('#services .help').first().textContent(), /sent to Yandex.*even without an OpenRouter key/);
+    assert.match(await page.locator('#services .help').first().textContent(), /sent to Yandex.*even without a translation API key/);
   } finally { await browser.close(); }
 });
 
@@ -99,7 +103,7 @@ test('language selection localizes every settings section and restores English w
   try {
     const language = page.getByLabel('Extension language');
     const deck = page.getByLabel('Deck');
-    const model = page.getByLabel('OpenRouter model');
+    const model = page.getByLabel('Model IDs');
     await deck.fill('Unsaved deck');
     await model.fill('temporary/model');
     const url = page.url();
@@ -110,7 +114,7 @@ test('language selection localizes every settings section and restores English w
     assert.equal(await page.getByLabel('Язык расширения').count(), 1);
     assert.equal(await page.getByLabel('Файл словаря').count(), 1);
     assert.equal(await page.getByLabel('Колода').inputValue(), 'Unsaved deck');
-    assert.equal(await page.getByLabel('Модель OpenRouter').inputValue(), 'temporary/model');
+    assert.equal(await page.getByLabel('Идентификаторы моделей').inputValue(), 'temporary/model');
     await page.getByRole('button', { name: 'Проверить сервисы', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'AnkiConnect: доступен; словарь: 2 записи; перевод: настроен.' }).waitFor();
     await page.locator('#dictionary-file').setInputFiles({ name: 'words.tsv', mimeType: 'text/tab-separated-values', buffer: Buffer.from('word\tdefinition\nhello\tgreeting\n') });
@@ -122,7 +126,7 @@ test('language selection localizes every settings section and restores English w
     await page.getByRole('heading', { name: 'Dictionaries', exact: true }).waitFor();
     assert.deepEqual(await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link').allTextContents(), ['⚙General', '◐Appearance', '▤Dictionaries', '▣Anki', '⇄Services']);
     assert.equal(await page.getByLabel('Deck').inputValue(), 'Unsaved deck');
-    assert.equal(await page.getByLabel('OpenRouter model').inputValue(), 'temporary/model');
+    assert.equal(await page.getByLabel('Model IDs').inputValue(), 'temporary/model');
     assert.equal(page.url(), url);
   } finally { await browser.close(); }
 });
@@ -161,7 +165,7 @@ test('settings page shares appearance persistence, language and originating play
     assert.ok(editorBounds.width > 700, 'appearance editor uses the settings content width');
     const language = page.getByLabel('Extension language');
     const deck = page.getByLabel('Deck');
-    const model = page.getByLabel('OpenRouter model');
+    const model = page.getByLabel('Model IDs');
     await deck.fill('Unsaved deck');
     await model.fill('temporary/model');
     const pageUrl = page.url();
@@ -172,7 +176,7 @@ test('settings page shares appearance persistence, language and originating play
     assert.deepEqual(await russianNav.getByRole('link').allTextContents(), ['⚙Общие', '◐Внешний вид', '▤Словари', '▣Anki', '⇄Сервисы']);
     assert.equal(await page.getByRole('heading', { name: 'Словари', exact: true }).count(), 1);
     assert.equal(await page.getByRole('heading', { name: 'Сервисы', exact: true }).count(), 1);
-    assert.equal(await page.getByLabel('API-ключ OpenRouter').count(), 1);
+    assert.equal(await page.getByLabel('API-ключ').count(), 1);
     assert.equal(await page.getByRole('button', { name: 'Сохранить настройки', exact: true }).count(), 1);
     assert.equal(page.url(), pageUrl, 'language change does not reload the settings page');
     assert.equal(await page.locator('#anki-deck').inputValue(), 'Unsaved deck');
@@ -183,7 +187,7 @@ test('settings page shares appearance persistence, language and originating play
     await page.getByRole('heading', { name: 'Внешний вид', exact: true }).waitFor();
     assert.equal(await page.getByLabel('Язык расширения').inputValue(), 'ru');
     assert.equal(await page.locator('#appearance-size-value').inputValue(), '55');
-    assert.equal(await page.getByLabel('API-ключ OpenRouter').inputValue(), 'old-key');
+    assert.equal(await page.getByLabel('API-ключ').inputValue(), 'old-key');
     assert.equal(await page.getByLabel('Колода').inputValue(), 'My Deck');
   } finally { await browser.close(); }
 });

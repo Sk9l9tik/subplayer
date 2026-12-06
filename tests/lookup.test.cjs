@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const crypto = require('node:crypto');
 
 function setup(fetch) {
-  const context = vm.createContext({ fetch, AbortController, setTimeout, clearTimeout, URLSearchParams, crypto: crypto.webcrypto });
+  const context = vm.createContext({ fetch, AbortController, setTimeout, clearTimeout, URLSearchParams, crypto: crypto.webcrypto, TextDecoder, TextEncoder });
   vm.runInContext(fs.readFileSync('extension/lookup.js', 'utf8'), context);
   return context.SubplayerLookup;
 }
@@ -23,6 +23,19 @@ test('local preview exposes dictionary fields without issuing translation reques
   assert.equal(result.translation, 'местный');
   assert.equal(result.components[0].part, 'ste');
   assert.equal(result.sentenceTranslation, '');
+});
+
+test('pronunciation URL is retained only for Wikimedia HTTPS MP3 recordings', async () => {
+  const api = setup(() => assert.fail('Pronunciation preview must not fetch audio'));
+  const valid = 'https://upload.wikimedia.org/wikipedia/commons/a/a1/En-us-hello.mp3';
+  assert.equal(api.localResult(message, { audioUrl: valid }).audioUrl, valid);
+  assert.equal((await api.lookup({ word: 'hello' }, { audioUrl: valid })).audioUrl, valid);
+  for (const audioUrl of [undefined, {}, 'javascript:alert(1)', 'http://upload.wikimedia.org/wikipedia/commons/a.mp3',
+    'https://upload.wikimedia.org.evil.test/wikipedia/commons/a.mp3', 'https://evil.test/a.mp3',
+    'https://upload.wikimedia.org/wikipedia/commons/a.svg', valid + '?redirect=evil', valid + '#fragment',
+    'https://upload.wikimedia.org/wikipedia/commons/' + 'a'.repeat(8192) + '.mp3']) {
+    assert.equal(api.localResult(message, { audioUrl }).audioUrl, '');
+  }
 });
 
 test('local dictionary fields remain authoritative while Yandex translates the sentence and marked word', async () => {
@@ -69,6 +82,31 @@ test('explicit OpenRouter retry rotates semicolon models after failure and prese
   assert.equal(result.translation, 'местный перевод');
   assert.equal(result.sentenceTranslation, 'Скажи привет.');
   assert.equal(result.warning, '');
+});
+
+test('OpenRouter disables reasoning and matches EngHelper temperatures for plain and streaming retries', async () => {
+  for (const streaming of [false, true]) {
+    const requests = [];
+    const api = setup(async (url, options) => {
+      const body = JSON.parse(options.body);
+      requests.push({ url: String(url), body });
+      const answer = { sentenceTranslation: 'Скажи привет.', alignedSentence: 'привет' };
+      return streaming ? sseBody([
+        'data: ' + JSON.stringify({ choices: [{ delta: { content: JSON.stringify(answer) } }] }) + '\n\n',
+        'data: [DONE]\n\n'
+      ]) : routerReply(answer);
+    });
+    for (const previousTranslations of [[], ['Другой перевод.']]) {
+      await api[streaming ? 'retranslateStream' : 'retranslate']({ ...message, previousTranslations }, null, configured(api), () => {});
+      const { url, body } = requests.at(-1);
+      assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions');
+      assert.equal(body.reasoning.enabled, false);
+      assert.equal(body.temperature, previousTranslations.length ? 0.3 : 0);
+      assert.equal(body.model, 'provider/first');
+      assert.equal(body.stream, streaming ? true : undefined);
+    }
+    assert.equal(requests.length, 2, 'disabling reasoning must not introduce additional provider requests');
+  }
 });
 
 test('OpenRouter rejects invalid replies and tries subsequent model', async () => {
@@ -185,18 +223,133 @@ test('explicit retranslation bypasses Yandex, includes previous variants and pre
 
 test('explicit retranslation fails clearly without credentials or sentence, and never silently falls back', async () => {
   const api = setup(() => assert.fail('No network request expected'));
-  await assert.rejects(api.retranslate(message, {}, api.settings()), /OpenRouter API key and model/);
+  await assert.rejects(api.retranslate(message, {}, api.settings()), /translation API key and model/);
   await assert.rejects(api.retranslate({ word: 'hello' }, {}, configured(api)), /Sentence is required/);
   const offline = setup(async () => { throw new Error('offline'); });
-  await assert.rejects(offline.retranslate(message, {}, configured(offline)), /request failed/);
+  await assert.rejects(offline.retranslate(message, {}, configured(offline)), /offline/);
 });
 
 test('model-list settings normalize and reject malformed or excessive lists', () => {
   const api = setup(() => assert.fail('No request expected'));
   assert.deepEqual(Array.from(api.settings(config).openRouterModels), ['provider/first', 'provider/second']);
   assert.deepEqual(Array.from(api.settings({ openRouterModel: 'provider/one;provider/one' }).openRouterModels), ['provider/one']);
+  assert.deepEqual(Array.from(api.settings({ openRouterModel: 'deepseek-v4-flash:free; qwen3.7-max:free' }).openRouterModels), ['deepseek-v4-flash:free', 'qwen3.7-max:free']);
+  assert.deepEqual(Array.from(api.settings({ openRouterModel: 'mimo-v2.6-flash:free, deepseek-v4.1-flash:free' }).openRouterModels), ['mimo-v2.6-flash:free', 'deepseek-v4.1-flash:free']);
+  assert.deepEqual(Array.from(api.settings({ openRouterModel: '~recursive/flint-latest:free; recursive/flint-v1.1:free' }).openRouterModels), ['~recursive/flint-latest:free', 'recursive/flint-v1.1:free']);
   assert.throws(() => api.settings({ openRouterKey: {} }), /Invalid setting/);
   assert.throws(() => api.settings({ openRouterModel: 'x'.repeat(2049) }), /Invalid setting/);
-  assert.throws(() => api.settings({ openRouterModel: 'bad model;provider/two' }), /Invalid OpenRouter model list/);
-  assert.throws(() => api.settings({ openRouterModel: Array(18).fill('provider/model').join(';') }), /Invalid OpenRouter model list/);
+  assert.throws(() => api.settings({ openRouterModel: 'bad model;provider/two' }), /Invalid model list: "bad model"/);
+  assert.throws(() => api.settings({ openRouterModel: Array(18).fill('provider/model').join(';') }), /Invalid model list/);
+});
+
+test('TokenHarbor disables reasoning for plain and streaming retries without OpenRouter temperature settings', async () => {
+  for (const streaming of [false, true]) {
+    const requests = [];
+    const api = setup(async (url, options) => {
+      const body = JSON.parse(options.body);
+      requests.push({ url: String(url), body });
+      const answer = { sentenceTranslation: 'Скажи привет.', alignedSentence: 'привет' };
+      return streaming ? sseBody([
+        'data: ' + JSON.stringify({ choices: [{ delta: { content: JSON.stringify(answer) } }] }) + '\n\n',
+        'data: [DONE]\n\n'
+      ]) : routerReply(answer);
+    });
+    const config = api.settings({ openRouterKey: 'thk_live_secret', openRouterModel: 'deepseek-v4.1-flash', translationUrl: 'https://tokenharbor.ai/v1' });
+    await api[streaming ? 'retranslateStream' : 'retranslate']({ ...message, previousTranslations: ['Старый перевод.'] }, null, config, () => {});
+    const { url, body } = requests[0];
+    assert.equal(url, 'https://tokenharbor.ai/v1/chat/completions');
+    assert.equal(body.reasoning.enabled, false);
+    assert.equal('temperature' in body, false);
+    assert.equal(body.stream, streaming ? true : undefined);
+  }
+});
+
+test('TokenHarbor-style plain model IDs pass validation and retranslation targets the configured base URL', async () => {
+  const requests = [];
+  const api = setup(async (url, options) => {
+    if (String(url).startsWith('https://translate.yandex.net/')) return { ok: false, status: 503, text: async () => '' };
+    const body = JSON.parse(options.body);
+    requests.push({ url: String(url), model: body.model });
+    if (body.model === 'deepseek-v4.1-flash') return { ok: false, status: 429, text: async () => '' };
+    return routerReply({ sentenceTranslation: 'Скажи привет.', alignedSentence: 'привет' });
+  });
+  const tokenConfig = { openRouterKey: 'thk_live_secret', openRouterModel: 'deepseek-v4.1-flash; qwen3.7-max', translationUrl: 'https://tokenharbor.ai/v1' };
+  const result = await api.retranslate(message, null, api.settings(tokenConfig));
+  assert.deepEqual(requests.map(request => request.model), ['deepseek-v4.1-flash', 'qwen3.7-max']);
+  assert.ok(requests.every(request => request.url === 'https://tokenharbor.ai/v1/chat/completions'));
+  assert.equal(result.sentenceTranslation, 'Скажи привет.');
+});
+
+test('full chat-completions URL is used as-is, empty URL falls back to OpenRouter and bad URLs are rejected', async () => {
+  const api = setup(() => assert.fail('No request expected'));
+  assert.equal(api.settings({ translationUrl: 'https://tokenharbor.ai/v1/chat/completions' }).translationUrl, 'https://tokenharbor.ai/v1/chat/completions');
+  assert.equal(api.settings({ translationUrl: '' }).translationUrl, 'https://openrouter.ai/api/v1/chat/completions');
+  assert.throws(() => api.settings({ translationUrl: 'tokenharbor.ai/v1' }), /Invalid translation API URL/);
+  assert.throws(() => api.settings({ translationUrl: 'ftp://tokenharbor.ai/v1' }), /Invalid translation API URL/);
+});
+
+test('legacy completions URL is normalized to the chat completions endpoint for tilde-alias models', async () => {
+  const requests = [];
+  const api = setup(async (url, options) => {
+    requests.push({ url: String(url), model: options && JSON.parse(options.body).model });
+    return routerReply({ sentenceTranslation: 'Скажи привет.', alignedSentence: 'привет' });
+  });
+  const result = await api.retranslate(message, null, api.settings({ openRouterKey: 'sk-or-secret', openRouterModel: '~recursive/flint-latest:free', translationUrl: 'https://openrouter.ai/api/v1/completions' }));
+  assert.deepEqual(requests.map(request => request.url), ['https://openrouter.ai/api/v1/chat/completions']);
+  assert.equal(requests[0].model, '~recursive/flint-latest:free');
+  assert.equal(result.sentenceTranslation, 'Скажи привет.');
+});
+
+test('chat request omits max_tokens so reasoning models accept it, and rotation still works', async () => {
+  const bodies = [];
+  const api = setup(async (url, options) => {
+    if (String(url).startsWith('https://translate.yandex.net/')) return { ok: false, status: 503, text: async () => '' };
+    const body = JSON.parse(options.body);
+    bodies.push(body);
+    if (body.model === 'deepseek-v4.1-flash') return { ok: false, status: 400, text: async () => JSON.stringify({ error: { message: "Unsupported parameter: 'max_tokens' is not supported with this model." } }) };
+    return routerReply({ sentenceTranslation: 'Скажи привет.', alignedSentence: 'привет' });
+  });
+  const tokenConfig = { openRouterKey: 'thk_live_secret', openRouterModel: 'deepseek-v4.1-flash; qwen3.7-max', translationUrl: 'https://tokenharbor.ai/v1' };
+  const result = await api.retranslate(message, null, api.settings(tokenConfig));
+  assert.ok(bodies.every(body => !('max_tokens' in body)), 'request body must not contain max_tokens');
+  assert.deepEqual(bodies.map(body => body.model), ['deepseek-v4.1-flash', 'qwen3.7-max']);
+  assert.equal(result.sentenceTranslation, 'Скажи привет.');
+});
+
+test('retranslation error includes the API error message from the response body', async () => {
+  const api = setup(async () => ({ ok: false, status: 400, text: async () => JSON.stringify({ error: { message: "Unsupported parameter: 'max_tokens'" } }) }));
+  await assert.rejects(api.retranslate(message, null, api.settings({ openRouterKey: 'k', openRouterModel: 'qwen3.7-max', translationUrl: 'https://tokenharbor.ai/v1' })), /HTTP error 400: Unsupported parameter/);
+});
+
+function sseBody(lines) {
+  const queue = lines.map(line => new TextEncoder().encode(line));
+  return { ok: true, body: { getReader() { return { read: async () => queue.length ? { done: false, value: queue.shift() } : { done: true } }; } } };
+}
+
+test('streaming retranslate sends stream:true, emits partial content per SSE delta and returns the parsed answer', async () => {
+  const partials = [];
+  const api = setup(async (url, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(body.stream, true);
+    assert.ok(!('max_tokens' in body));
+    return sseBody([
+      'data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n',
+      'data: {"choices":[{"delta":{"content":"{\\"sentenceTranslation\\": \\"Скажи"}}]}\n\n',
+      'data: {"choices":[{"delta":{"content":" привет\\", \\"alignedSentence\\": \\"привет\\"}"}}]}\n\n',
+      'data: [DONE]\n\n'
+    ]);
+  });
+  const answer = await api.retranslateStream(message, null, api.settings({ openRouterKey: 'k', openRouterModel: 'qwen3.7-max', translationUrl: 'https://tokenharbor.ai/v1' }), partial => partials.push(partial));
+  assert.deepEqual(partials.map(partial => partial.content), [
+    '{"sentenceTranslation": "Скажи',
+    '{"sentenceTranslation": "Скажи привет", "alignedSentence": "привет"}'
+  ]);
+  assert.equal(answer.sentenceTranslation, 'Скажи привет');
+  assert.equal(answer.alignedSentence, 'привет');
+});
+
+test('streaming falls back to the plain answer when the API ignores stream and returns a single JSON body', async () => {
+  const api = setup(async () => ({ ok: true, text: async () => JSON.stringify({ choices: [{ message: { content: JSON.stringify({ sentenceTranslation: 'Скажи привет.', alignedSentence: 'привет' }) } }] }) }));
+  const answer = await api.retranslateStream(message, null, api.settings({ openRouterKey: 'k', openRouterModel: 'qwen3.7-max', translationUrl: 'https://tokenharbor.ai/v1' }), () => {});
+  assert.equal(answer.sentenceTranslation, 'Скажи привет.');
 });

@@ -23,7 +23,7 @@ test('OpenRouter retry replaces only sentence translation, retains alternatives 
     await page.locator('input[type=file]').setInputFiles({ name: 'retry.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\nSelected word.\n') });
     await page.getByRole('button', { name: 'Selected', exact: true }).click();
     const card = page.getByRole('dialog', { name: 'Dictionary', exact: true });
-    const retry = card.getByRole('button', { name: 'Translate again with OpenRouter', exact: true });
+    const retry = card.getByRole('button', { name: 'Translate again', exact: true });
     await card.getByText('Первый перевод слова.', { exact: true }).waitFor();
     for (const width of [800, 360]) {
       await page.setViewportSize({ width, height: 650 });
@@ -165,6 +165,7 @@ test('dictionary outside dismissal, lookup races, manual export, keyboard focus 
     assert.equal(await dictionary.getByRole('button', { name: 'Close', exact: true }).evaluate(node => node.getRootNode().activeElement === node), true);
     await page.keyboard.press('Tab');
     assert.equal(await dictionary.getByRole('button', { name: 'Speak', exact: true }).count(), 0);
+    assert.equal(await dictionary.getByRole('button', { name: '+ Anki', exact: true }).evaluate(node => node.getRootNode().activeElement === node), true, 'Tab wraps to the first popup control');
     await dictionary.getByRole('heading', { name: 'Dictionary', exact: true }).click();
     assert.equal(await dictionary.count(), 1, 'inside clicks must not dismiss the dictionary');
     await page.mouse.click(760, 600);
@@ -217,6 +218,11 @@ test('dictionary outside dismissal, lookup races, manual export, keyboard focus 
     await componentCards.nth(1).waitFor();
     const rows = await componentCards.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
     assert.ok(rows[1] > rows[0], 'components should be stacked vertically');
+    for (const row of await componentCards.evaluateAll(nodes => nodes.map(node => {
+      const part = node.querySelector('.component-part').getBoundingClientRect();
+      const meaning = node.querySelector('.component-meaning').getBoundingClientRect();
+      return { partCenter: (part.top + part.bottom) / 2, meaningCenter: (meaning.top + meaning.bottom) / 2 };
+    }))) assert.ok(Math.abs(row.partCenter - row.meaningCenter) < 1, 'component text is vertically centered even with multiline meanings');
     await page.setViewportSize({ width: 320, height: 650 });
     const componentLayout = await componentsDialog.evaluate(node => {
       const part = node.querySelector('.component-part');
@@ -315,20 +321,22 @@ test('dictionary card renders available metadata and omits absent optional detai
     assert.equal(await card.locator('.component-part').textContent(), 'knowledge');
     assert.equal(await card.locator('.component-meaning').textContent(), 'what is known');
     assert.equal(await card.locator('.translation').evaluate(node => node.firstChild.textContent), 'признавать\nподтверждать');
-    assert.equal(await card.locator('.translation .sense-definition').textContent(), 'to accept as true');
+    assert.equal(await card.locator('.translation').textContent(), 'признавать\nподтверждать', 'English glosses stay out of Translations');
+    assert.equal(await card.locator('.sense-definition').count(), 0);
     for (const width of [800, 360]) {
       await page.setViewportSize({ width, height: 650 });
       const layout = await card.evaluate(node => {
-        const translation = node.querySelector('.translation'), definition = translation.querySelector('.sense-definition'), example = node.querySelector('.example');
+        const translation = node.querySelector('.translation'), example = node.querySelector('.example');
         return { translation: translation.getBoundingClientRect().toJSON(), example: example.getBoundingClientRect().toJSON(),
-          context: node.querySelector('.context').getBoundingClientRect().toJSON(), weight: getComputedStyle(translation).fontWeight,
-          definitionWeight: getComputedStyle(definition).fontWeight, exampleWeight: getComputedStyle(example).fontWeight,
+          mainDefinition: node.querySelector('.definition').getBoundingClientRect().toJSON(),
+          synonyms: node.querySelector('.synonyms').getBoundingClientRect().toJSON(), weight: getComputedStyle(translation).fontWeight,
+          exampleWeight: getComputedStyle(example).fontWeight,
           overflow: node.scrollWidth > node.clientWidth };
       });
-      assert.ok(Number(layout.weight) > Number(layout.definitionWeight), 'Russian translations stand out from English glosses');
       assert.ok(Number(layout.weight) > Number(layout.exampleWeight), 'Russian translations stand out from usage examples');
-      assert.ok(layout.translation.bottom <= layout.example.top, 'usage examples appear below the translations');
-      assert.ok(layout.example.bottom <= layout.context.top, 'usage examples remain in Translations, before Context');
+      assert.ok(layout.mainDefinition.bottom <= layout.example.top, 'Simple English usage follows its definition like EngHelper');
+      assert.ok(layout.example.bottom <= layout.synonyms.top, 'definition and example precede synonyms and Translations');
+      assert.ok(layout.synonyms.bottom <= layout.translation.top);
       assert.equal(layout.overflow, false);
     }
     await page.setViewportSize({ width: 800, height: 650 });
@@ -354,7 +362,46 @@ test('dictionary card renders available metadata and omits absent optional detai
   } finally { await browser.close(); }
 });
 
-test('primary translation stays highlighted above English senses and usage examples without duplication', async () => {
+test('dictionary popup omits pronunciation and never loads it from preview or final lookup', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 360, height: 650 } });
+    const url = 'https://upload.wikimedia.org/wikipedia/commons/a/a1/En-us-first.mp3';
+    let audioRequests = 0;
+    await page.route(url, route => { audioRequests++; return route.abort(); });
+    await page.setContent('<video style="width:320px;height:180px"></video>');
+    await page.evaluate(url => {
+      window.audioCreations = 0;
+      window.Audio = function () { window.audioCreations++; };
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage(request) {
+        if (request.action === 'lookup') return new Promise(resolve => { window.resolveLookup = resolve; });
+        return Promise.resolve({ ok: true, result: { definition: 'Preview definition', example: '<img src=x onerror=alert(1)> Example.', audioUrl: url } });
+      } } };
+    }, url);
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.locator('input[type=file]').setInputFiles({ name: 'pronunciation.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\nFirst second\n') });
+    await page.getByRole('button', { name: 'First', exact: true }).click();
+    const card = page.getByRole('dialog', { name: 'Dictionary', exact: true });
+    await card.getByText('Preview definition', { exact: true }).waitFor();
+    assert.equal(await card.locator('img').count(), 0, 'dictionary example remains plain text');
+    for (const final of [false, true]) {
+      if (final) {
+        await page.evaluate(url => window.resolveLookup({ ok: true, result: { definition: 'Final definition', translation: 'первый', audioUrl: url } }), url);
+        await card.getByText('Final definition', { exact: true }).waitFor();
+      }
+      assert.equal(await card.getByRole('button', { name: 'Speak', exact: true }).count(), 0);
+      assert.equal(await card.locator('.speak,audio').count(), 0);
+      assert.equal(await page.evaluate(() => window.audioCreations), 0);
+      assert.equal(audioRequests, 0, 'pronunciation must not be requested even when dictionary data contains audioUrl');
+    }
+    assert.deepEqual(await card.getByRole('button').allTextContents(), ['+ Anki', '×', '↻']);
+    assert.equal(await card.evaluate(node => node.scrollWidth > node.clientWidth), false);
+  } finally { await browser.close(); }
+});
+
+test('Translations excludes English-only senses and retains safe primary translation without duplication', async () => {
   const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
     ? await firefox.launch({ headless: true })
     : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
@@ -363,8 +410,9 @@ test('primary translation stays highlighted above English senses and usage examp
     await page.setContent('<video style="width:320px;height:180px"></video>');
     await page.evaluate(() => {
       window.translatedSense = false;
+      window.primaryTranslation = 'двигаться';
       window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async () => ({ ok: true, result: {
-        translation: 'двигаться', pos: 'verb', example: 'We move through space.',
+        translation: window.primaryTranslation, pos: 'verb', example: 'We move through space.',
         senses: window.translatedSense ? [{ translations: ['двигаться'], pos: 'verb' }] : [
           { definition: 'To move through space (especially to or through a place).', translations: [], pos: 'verb' },
           { definition: 'To move or travel through time.', translations: [], pos: 'verb' }
@@ -379,7 +427,9 @@ test('primary translation stays highlighted above English senses and usage examp
       const card = page.getByRole('dialog', { name: 'Dictionary', exact: true });
       await card.getByText('We move through space.', { exact: true }).waitFor();
       assert.deepEqual(await card.locator('.sense-translation').allTextContents(), ['двигаться']);
-      assert.equal(await card.locator('.sense-definition').count(), translated ? 0 : 2);
+      assert.equal(await card.locator('.sense-definition').count(), 0);
+      assert.equal(await card.locator('.translation').textContent(), 'двигаться');
+      assert.equal(await card.locator('.example').evaluate(node => node.previousElementSibling.className), 'definition', 'example stays in Dictionary even without a definition');
       assert.equal(await card.locator('.sense').first().textContent(), 'двигаться');
       const layout = await card.evaluate(node => {
         const primary = node.querySelector('.sense-translation'), example = node.querySelector('.example');
@@ -387,11 +437,19 @@ test('primary translation stays highlighted above English senses and usage examp
           weight: getComputedStyle(primary).fontWeight, exampleWeight: getComputedStyle(example).fontWeight,
           overflow: node.scrollWidth > node.clientWidth };
       });
-      assert.ok(layout.primary.bottom <= layout.example.top);
+      assert.ok(layout.example.bottom <= layout.primary.top);
       assert.ok(Number(layout.weight) > Number(layout.exampleWeight));
       assert.equal(layout.overflow, false);
       await card.getByRole('button', { name: 'Close', exact: true }).click();
     }
+    const unsafeText = '<img src=x onerror="window.primaryInjected=true">двигаться';
+    await page.evaluate(value => { window.primaryTranslation = value; window.translatedSense = false; }, unsafeText);
+    await page.getByRole('button', { name: 'Move', exact: true }).click();
+    const card = page.getByRole('dialog', { name: 'Dictionary', exact: true });
+    await card.getByText('We move through space.', { exact: true }).waitFor();
+    assert.equal(await card.locator('.sense-translation').textContent(), unsafeText);
+    assert.equal(await card.locator('img,script').count(), 0, 'primary translation must remain plain text');
+    assert.equal(await page.evaluate(() => window.primaryInjected), undefined);
   } finally { await browser.close(); }
 });
 
@@ -423,10 +481,9 @@ test('dictionary senses, level colors and translated context follow the EngHelpe
       await page.getByRole('button', { name: 'Know', exact: true }).click();
       const card = page.getByRole('dialog', { name: 'Dictionary', exact: true });
       await card.locator('.sense').first().waitFor();
-      assert.deepEqual(await card.locator('.sense').allTextContents(), ['знать, понимать', 'знание noun', 'An untranslated definition.']);
+      assert.deepEqual(await card.locator('.sense').allTextContents(), ['знать, понимать', 'знание noun']);
       assert.deepEqual(await card.locator('.sense-translation').allTextContents(), ['знать, понимать', 'знание']);
-      assert.equal(await card.locator('.sense-definition').textContent(), 'An untranslated definition.');
-      assert.ok(await card.locator('.sense-translation').first().evaluate(node => Number(getComputedStyle(node).fontWeight) > Number(getComputedStyle(node.closest('.translation').querySelector('.sense-definition')).fontWeight)));
+      assert.equal(await card.locator('.sense-definition').count(), 0);
       assert.equal(await card.locator('.sentence-translation mark').textContent(), '<b>знаю</b>');
       assert.equal(await card.locator('.component-part').textContent(), '<script>bad()</script>');
       assert.equal(await card.locator('script,img,b').count(), 0, 'lookup text must never become live HTML');
@@ -861,6 +918,69 @@ test('audio range refreshes sentence translation and ignores stale responses and
     await translation.fill('Manual translation');
     await page.evaluate(() => window.pendingTranslations['Before. Target sentence.']({ ok: true, result: { sentenceTranslation: 'Late automatic translation' } }));
     assert.equal(await translation.inputValue(), 'Manual translation', 'a pending refresh must not overwrite a manual edit');
+  } finally { await browser.close(); }
+});
+
+test('Anki export textareas size to wrapped content, cap long fields, preserve resize and export text unchanged', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 360, height: 520 } });
+    await page.setContent('<video style="width:320px;height:180px"></video>');
+    await page.evaluate(() => {
+      const video = document.querySelector('video'); video.pause = () => {}; video.play = () => Promise.resolve();
+      window.requests = []; window.resolveLookup = null;
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage(request) {
+        window.requests.push(request);
+        if (request.action === 'lookupPreview') return Promise.resolve({ ok: true, result: { definition: 'Tiny.', translation: 'Short.', sentenceTranslation: 'Brief.' } });
+        if (request.action === 'lookup') return new Promise(resolve => { window.resolveLookup = resolve; });
+        if (request.action === 'export') { window.exportData = request; return Promise.resolve({ ok: true }); }
+        return Promise.resolve({ ok: true });
+      } } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    const sentence = 'Selected word ' + 'with many extra wrapped words '.repeat(6) + 'at the end.';
+    await page.locator('input[type=file]').setInputFiles({ name: 'sizing.srt', mimeType: 'text/plain', buffer: Buffer.from(`1\\n00:00:00,000 --> 00:00:10,000\\n${sentence}\\n`) });
+    await page.getByRole('button', { name: 'Selected', exact: true }).click();
+    await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+    const sentenceField = panel.locator('[name=sentence]'), translationField = panel.locator('[name=translation]');
+    assert.equal(await translationField.inputValue(), 'Short.');
+    const compactHeight = await translationField.evaluate(node => node.getBoundingClientRect().height);
+    assert.ok(compactHeight < 48, `short translation should be compact, got ${compactHeight}px`);
+    assert.equal(await sentenceField.inputValue(), sentence);
+    const sentenceLayout = await sentenceField.evaluate(node => ({ height: node.getBoundingClientRect().height, scrollHeight: node.scrollHeight }));
+    assert.ok(sentenceLayout.height > 48, 'wrapped sentence starts taller than the default two-row field');
+    assert.ok(sentenceLayout.scrollHeight <= sentenceLayout.height + 2, 'wrapped sentence is visible without an inner scrollbar');
+
+    const rect = await translationField.boundingBox();
+    await page.mouse.move(rect.x + rect.width - 3, rect.y + rect.height - 3);
+    await page.mouse.down(); await page.mouse.move(rect.x + rect.width - 3, rect.y + rect.height + 55, { steps: 5 }); await page.mouse.up();
+    const manualHeight = await translationField.evaluate(node => node.getBoundingClientRect().height);
+    assert.ok(manualHeight > compactHeight + 20, 'native vertical resize remains available');
+    const longTranslation = 'A much longer translated phrase '.repeat(18).trim();
+    const longDefinition = 'A long definition that should grow when its collapsed field becomes visible. '.repeat(6).trim();
+    await page.waitForFunction(() => window.resolveLookup);
+    await page.evaluate(({ longTranslation, longDefinition }) => window.resolveLookup({ ok: true, result: {
+      translation: longTranslation, definition: longDefinition, sentenceTranslation: longTranslation
+    } }), { longTranslation, longDefinition });
+    await page.waitForFunction(({ longTranslation }) => document.querySelector('.panel [name=translation]').value === longTranslation, { longTranslation });
+    assert.equal(await translationField.evaluate(node => node.getBoundingClientRect().height), manualHeight, 'late lookup preserves the user's manual resize');
+    await panel.locator('summary').click();
+    const definitionField = panel.locator('[name=definition]');
+    const definitionLayout = await definitionField.evaluate(node => ({ height: node.getBoundingClientRect().height, scrollHeight: node.scrollHeight }));
+    assert.ok(definitionLayout.height > 48, 'collapsed long fields are sized when shown');
+    assert.ok(definitionLayout.height <= 240, 'long fields have a reasonable initial height cap');
+    assert.ok(definitionLayout.scrollHeight > definitionLayout.height, 'very long text remains scrollable within its field');
+    assert.ok(await panel.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'narrow export panel does not overflow horizontally');
+    await panel.locator('input[type=checkbox]').uncheck();
+    await panel.getByRole('button', { name: 'Export', exact: true }).click();
+    await page.waitForFunction(() => window.exportData);
+    const exported = await page.evaluate(() => window.exportData);
+    assert.equal(exported.sentence, sentence);
+    assert.equal(exported.translation, longTranslation);
+    assert.equal(exported.definition, longDefinition);
   } finally { await browser.close(); }
 });
 

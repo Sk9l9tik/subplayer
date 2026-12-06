@@ -81,6 +81,37 @@ browser.runtime.onMessage.addListener((message, sender) => {
     .finally(() => { pending--; });
 });
 
+function post(port, event) {
+  try { port.postMessage(event); } catch { /* port already closed */ }
+}
+
+if (browser.runtime.onConnect) browser.runtime.onConnect.addListener(port => {
+  if (port.name !== "subplayer-retranslate") return;
+  let handled = false;
+  port.onMessage.addListener(async message => {
+    if (handled || !message || message.action !== "retranslate") return;
+    handled = true;
+    try { validate(message); }
+    catch (error) { post(port, { ok: false, error: error.message }); port.disconnect(); return; }
+    if (pending >= 4) { post(port, { ok: false, error: "EngHelper is busy. Try again shortly." }); port.disconnect(); return; }
+    pending++;
+    try {
+      const [stored, entry] = await Promise.all([
+        browser.storage.local.get("enghelperSettings"),
+        dictionaryEntry(message.word, message.sentence || "")
+      ]);
+      const config = SubplayerLookup.settings(stored.enghelperSettings);
+      const result = await SubplayerLookup.retranslateStream(message, entry, config, partial => post(port, { ok: true, partial }));
+      post(port, { ok: true, result });
+    } catch (error) {
+      post(port, { ok: false, error: String(error.message || error).slice(0, 1000) });
+    } finally {
+      pending--;
+      port.disconnect();
+    }
+  });
+});
+
 function toggle(tab) {
   if (tab && tab.id !== undefined) {
     browser.tabs.sendMessage(tab.id, { action: "toggle" }).catch(() => {});
