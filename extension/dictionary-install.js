@@ -87,7 +87,7 @@
     return rows;
   }
 
-  async function* jsonLines(stream, onBytes = () => {}) {
+  async function* jsonLines(stream, onBytes = () => { }) {
     const reader = stream.getReader(), decoder = new TextDecoder("utf-8", { fatal: true });
     let pending = "";
     try {
@@ -105,7 +105,7 @@
         if (pending.length > 16 * 1024 * 1024) throw new Error("Dictionary JSONL record exceeds 16 MiB");
         if (done) { if (pending.trim()) yield JSON.parse(pending); break; }
       }
-    } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+    } finally { await reader.cancel().catch(() => { }); reader.releaseLock(); }
   }
 
   async function staging() {
@@ -175,7 +175,7 @@
     return files;
   }
 
-  async function download(onProgress = () => {}, signal) {
+  async function download(onProgress = () => { }, signal) {
     const stage = await staging();
     const cleanup = () => stage.close();
     globalThis.addEventListener?.("pagehide", cleanup, { once: true });
@@ -199,7 +199,7 @@
           if (size > 512 * 1024 * 1024) throw new Error("FreeDict archive exceeds 512 MiB");
           chunks.push(value);
         }
-      } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+      } finally { await reader.cancel().catch(() => { }); reader.releaseLock(); }
       const files = untar(new Uint8Array(await new Blob(chunks).arrayBuffer()));
       onProgress("cefr.tsv");
       for (const url of urls.cefr) {

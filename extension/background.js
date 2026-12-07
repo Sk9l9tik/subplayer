@@ -45,9 +45,11 @@ async function dispatch(message) {
     let available = false, warning = "";
     try { available = (await SubplayerAnki.status(config)).available === true; }
     catch (error) { warning = error.message; }
-    return { lookup: true, export: available, dictionariesAvailable: dictionary.count > 0, dictionary,
+    return {
+      lookup: true, export: available, dictionariesAvailable: dictionary.count > 0, dictionary,
       translationConfigured: true,
-      exportAudioFields: ["ExpressionAudio", "SentenceAudio"], warning };
+      exportAudioFields: ["ExpressionAudio", "SentenceAudio"], warning
+    };
   }
   const entry = await dictionaryEntry(message.word, message.sentence || "");
   if (message.action === "lookupPreview") return SubplayerLookup.localResult(message, entry);
@@ -114,7 +116,7 @@ if (browser.runtime.onConnect) browser.runtime.onConnect.addListener(port => {
 
 function toggle(tab) {
   if (tab && tab.id !== undefined) {
-    browser.tabs.sendMessage(tab.id, { action: "toggle" }).catch(() => {});
+    browser.tabs.sendMessage(tab.id, { action: "toggle" }).catch(() => { });
   }
 }
 browser.commands.onCommand.addListener(command => {

@@ -1,14 +1,14 @@
-(function (root) {
+(function(root) {
   'use strict';
 
   function html(value) {
-    return String(value || '').replace(/[&<>"'`$]/g, function (character) {
+    return String(value || '').replace(/[&<>"'`$]/g, function(character) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '`': '&#96;', '$': '&#36;' }[character];
     });
   }
   async function request(action, params, settings) {
     const controller = new root.AbortController();
-    const timeout = root.setTimeout(function () { controller.abort(); }, 20000);
+    const timeout = root.setTimeout(function() { controller.abort(); }, 20000);
     try {
       const payload = { action: action, version: 6, params: params };
       if (settings.ankiKey) payload.key = settings.ankiKey;
@@ -54,12 +54,12 @@
     if (message.url) misc += '<div>' + html(message.url) + '</div>';
     let glossary = context ? '<div>' + context + '</div>' : '';
     if (Array.isArray(entry.senses)) {
-      const senses = entry.senses.filter(function (sense) { return Array.isArray(sense.translations) && sense.translations.length; });
-      if (senses.length) glossary += '<ol>' + senses.map(function (sense) { return '<li>' + (sense.pos ? '<i>' + html(sense.pos) + '</i> ' : '') + sense.translations.map(html).join(', ') + '</li>'; }).join('') + '</ol>';
+      const senses = entry.senses.filter(function(sense) { return Array.isArray(sense.translations) && sense.translations.length; });
+      if (senses.length) glossary += '<ol>' + senses.map(function(sense) { return '<li>' + (sense.pos ? '<i>' + html(sense.pos) + '</i> ' : '') + sense.translations.map(html).join(', ') + '</li>'; }).join('') + '</ol>';
     }
-    if (Array.isArray(entry.glosses) && entry.glosses.length) glossary += '<ol>' + entry.glosses.map(function (gloss) { return '<li>' + html(gloss) + '</li>'; }).join('') + '</ol>';
+    if (Array.isArray(entry.glosses) && entry.glosses.length) glossary += '<ol>' + entry.glosses.map(function(gloss) { return '<li>' + html(gloss) + '</li>'; }).join('') + '</ol>';
     const tags = ['subplayer', entry.level, entry.pos].concat(Array.isArray(entry.labels) ? entry.labels : [], Array.isArray(message.tags) ? message.tags : [])
-      .filter(function (tag) { return typeof tag === 'string' && tag.trim(); }).map(function (tag) { return tag.trim().replace(/\s+/g, '_'); });
+      .filter(function(tag) { return typeof tag === 'string' && tag.trim(); }).map(function(tag) { return tag.trim().replace(/\s+/g, '_'); });
     const note = {
       deckName: settings.ankiDeck || 'Mining', modelName: settings.ankiModel || 'Lapis', tags: Array.from(new Set(tags)),
       fields: {

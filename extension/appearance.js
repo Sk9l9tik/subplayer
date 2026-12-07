@@ -1,4 +1,4 @@
-(function (root) {
+(function(root) {
   'use strict';
 
   const defaults = Object.freeze({
@@ -83,7 +83,7 @@
   function normalize(value) {
     const result = {};
     const source = value !== null && typeof value === 'object' ? value : null;
-    Object.keys(defaults).forEach(function (key) {
+    Object.keys(defaults).forEach(function(key) {
       let candidate;
       if (source) {
         const descriptor = Object.getOwnPropertyDescriptor(source, key);
@@ -92,7 +92,7 @@
       if (key === 'secondaryAppearance') {
         const secondary = candidate !== null && typeof candidate === 'object' ? candidate : null;
         result[key] = {};
-        Object.keys(defaults.secondaryAppearance).forEach(function (styleKey) {
+        Object.keys(defaults.secondaryAppearance).forEach(function(styleKey) {
           const descriptor = secondary && Object.getOwnPropertyDescriptor(secondary, styleKey);
           const styleValue = descriptor && Object.prototype.hasOwnProperty.call(descriptor, 'value') ? descriptor.value : undefined;
           result[key][styleKey] = valid(styleValue, rules[styleKey]) ? styleValue : defaults.secondaryAppearance[styleKey];

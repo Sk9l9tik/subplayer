@@ -1,4 +1,4 @@
-(function (root) {
+(function(root) {
   'use strict';
 
   const MAX_TEXT = 8192;
@@ -48,7 +48,7 @@
     }
     function currentYoutubeIdentity() {
       if (!binding || !binding.player || !binding.player.matches('.html5-video-player') ||
-          !/(^|\.)youtube\.com$/.test(root.location.hostname)) return '';
+        !/(^|\.)youtube\.com$/.test(root.location.hostname)) return '';
       const url = new URL(root.location.href);
       const id = url.searchParams.get('v') || (/^\/(?:embed|shorts)\/([^/]+)/.exec(url.pathname) || [])[1];
       return id ? id + '\n' + (video.currentSrc || video.getAttribute('src') || '') : '';
@@ -62,7 +62,7 @@
       const id = identity.split('\n')[0];
       entries = entries || (root.performance ? root.performance.getEntriesByType('resource') : []);
       let latest = null;
-      entries.slice(-300).forEach(function (entry) {
+      entries.slice(-300).forEach(function(entry) {
         if (entry.startTime < youtubeEntryTime) return;
         let url;
         try { url = new URL(entry.name); } catch (_) { return; }
@@ -79,8 +79,8 @@
       const generation = youtubeGeneration;
       const controller = new root.AbortController();
       youtubeRequest = controller;
-      const timeout = root.setTimeout(function () { controller.abort(); }, 10000);
-      youtubePending = root.fetch(youtubeUrl, { credentials: 'same-origin', signal: controller.signal }).then(async function (response) {
+      const timeout = root.setTimeout(function() { controller.abort(); }, 10000);
+      youtubePending = root.fetch(youtubeUrl, { credentials: 'same-origin', signal: controller.signal }).then(async function(response) {
         const limit = 2 * 1024 * 1024;
         if (!response.ok || Number(response.headers.get('content-length')) > limit) { controller.abort(); return ''; }
         if (!response.body) return response.text();
@@ -95,10 +95,10 @@
             text += decoder.decode(chunk.value, { stream: true });
           }
         } finally { reader.releaseLock(); }
-      }).then(function (text) {
+      }).then(function(text) {
         if (generation !== youtubeGeneration || !enabled || disposed || identity !== currentYoutubeIdentity()) return;
         if (text.length <= 2 * 1024 * 1024) youtubeCues = root.SubplayerSubtitles.parseYoutube(text);
-      }).catch(function () {}).finally(function () {
+      }).catch(function() { }).finally(function() {
         root.clearTimeout(timeout);
         if (youtubeRequest === controller) youtubeRequest = null;
       });
@@ -154,8 +154,8 @@
     function cleanupBinding() {
       clearDomCues(); clearYoutubeCues(); youtubeIdentity = '';
       if (!binding) return;
-      binding.listeners.forEach(function (remove) { remove(); });
-      binding.observers.forEach(function (observer) { observer.disconnect(); });
+      binding.listeners.forEach(function(remove) { remove(); });
+      binding.observers.forEach(function(observer) { observer.disconnect(); });
       binding.styleRecords.forEach(restoreStyle);
       binding.modes.forEach(restoreMode);
       if (ccOwned && binding.player && binding.player.contains(ccOwned) && ccOwned.getAttribute('aria-pressed') === 'true') ccOwned.click();
@@ -164,10 +164,10 @@
     }
     function listen(target, name, fn) {
       target.addEventListener(name, fn);
-      binding.listeners.push(function () { target.removeEventListener(name, fn); });
+      binding.listeners.push(function() { target.removeEventListener(name, fn); });
     }
     function setMode(track, mode) {
-      let record = binding.modes.find(function (item) { return item.track === track; });
+      let record = binding.modes.find(function(item) { return item.track === track; });
       if (!record) {
         record = { track: track, original: track.mode, written: mode };
         binding.modes.push(record);
@@ -178,7 +178,7 @@
       if (track.mode !== mode) track.mode = mode;
     }
     function restoreRemovedTracks(candidates) {
-      binding.modes.slice().forEach(function (record) {
+      binding.modes.slice().forEach(function(record) {
         if (candidates.indexOf(record.track) === -1) {
           restoreMode(record);
           binding.modes.splice(binding.modes.indexOf(record), 1);
@@ -186,7 +186,7 @@
       });
     }
     function styleRecord(element) {
-      let record = binding.styleRecords.find(function (item) { return item.element === element; });
+      let record = binding.styleRecords.find(function(item) { return item.element === element; });
       if (!record) {
         record = {
           element: element,
@@ -215,23 +215,23 @@
     function trackLabel(value) { return String(value || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
     function matchingTrack(candidates, value) {
       const wanted = trackLabel(value);
-      return wanted && candidates.find(function (track) {
+      return wanted && candidates.find(function(track) {
         return trackLabel(track.label) === wanted || trackLabel(track.language) === wanted;
       }) || null;
     }
     function activeSiteTrack(candidates) {
       if (!binding.player || !binding.player.querySelectorAll) return null;
-      const options = Array.from(binding.player.querySelectorAll('[aria-selected="true"],[aria-checked="true"],[aria-current],[aria-pressed="true"],[class]')).filter(function (node) {
-        const semantic = ['aria-selected', 'aria-checked', 'aria-current', 'aria-pressed'].some(function (name) { return node.getAttribute(name) === 'true' || name === 'aria-current' && !!node.getAttribute(name); });
+      const options = Array.from(binding.player.querySelectorAll('[aria-selected="true"],[aria-checked="true"],[aria-current],[aria-pressed="true"],[class]')).filter(function(node) {
+        const semantic = ['aria-selected', 'aria-checked', 'aria-current', 'aria-pressed'].some(function(name) { return node.getAttribute(name) === 'true' || name === 'aria-current' && !!node.getAttribute(name); });
         const optionLike = /^(LI|OPTION|BUTTON)$/.test(node.tagName) || ['option', 'menuitemradio', 'radio'].includes(node.getAttribute('role'));
-        const activeClass = optionLike && Array.from(node.classList || []).some(function (name) { return /^(?:active|selected|current)(?:[-_].*)?$|(?:[-_])(?:active|selected|current)$/i.test(name); });
+        const activeClass = optionLike && Array.from(node.classList || []).some(function(name) { return /^(?:active|selected|current)(?:[-_].*)?$|(?:[-_])(?:active|selected|current)$/i.test(name); });
         return node !== binding.player && (semantic || activeClass);
       });
       for (let i = options.length - 1; i >= 0; i -= 1) {
         const option = options[i];
         const labels = [option.getAttribute('aria-label'), option.getAttribute('title'), option.getAttribute('data-label'), option.textContent]
           .filter(Boolean).map(trackLabel);
-        const match = candidates.find(function (track) { return labels.indexOf(trackLabel(track.label)) !== -1; });
+        const match = candidates.find(function(track) { return labels.indexOf(trackLabel(track.label)) !== -1; });
         if (match) return match;
       }
       return null;
@@ -249,12 +249,12 @@
         if (/^(subtitles|captions)$/.test(track.kind)) candidates.push(track);
       }
       restoreRemovedTracks(candidates);
-      const english = function (track) { return /^en(?:[-_]|$)/i.test(track.language || ''); };
+      const english = function(track) { return /^en(?:[-_]|$)/i.test(track.language || ''); };
       const previousSelected = selectedTrack;
       if (candidates.indexOf(selectedTrack) === -1) selectedTrack = null;
       if (candidates.indexOf(manualTrack) === -1) manualTrack = null;
       const siteSelected = activeSiteTrack(candidates);
-      const showing = siteSelected ? [] : candidates.filter(function (track) { return track.mode === 'showing' && track !== selectedTrack; });
+      const showing = siteSelected ? [] : candidates.filter(function(track) { return track.mode === 'showing' && track !== selectedTrack; });
       siteTrackDetected = !!siteSelected;
       if (siteSelected) { selectedTrack = siteSelected; manualTrack = null; }
       else if (manualTrack) selectedTrack = manualTrack;
@@ -263,38 +263,38 @@
         if (preferred) selectedTrack = preferred;
         if (showing.length) selectedTrack = showing.find(english) || showing[0];
         else if (!selectedTrack) {
-          selectedTrack = candidates.find(function (track) { return track.mode === 'showing' && english(track); }) ||
-            candidates.find(function (track) { return track.mode === 'showing'; }) ||
-            candidates.find(function (track) { return track.mode === 'disabled' && english(track); }) || candidates[0] || null;
+          selectedTrack = candidates.find(function(track) { return track.mode === 'showing' && english(track); }) ||
+            candidates.find(function(track) { return track.mode === 'showing'; }) ||
+            candidates.find(function(track) { return track.mode === 'disabled' && english(track); }) || candidates[0] || null;
         }
       }
       if (previousSelected !== selectedTrack) clearDomCues();
       if (previousSelected && previousSelected !== selectedTrack) {
-        const record = binding.modes.find(function (item) { return item.track === previousSelected; });
+        const record = binding.modes.find(function(item) { return item.track === previousSelected; });
         if (record && record.original === 'showing' && previousSelected.mode === record.written) record.original = 'disabled';
       }
       notifyTrackChange();
       const previousSecondary = secondaryTrack;
-      secondaryTrack = secondaryLanguage === 'off' || secondaryLanguage === 'auto' ? null : candidates.find(function (track) {
+      secondaryTrack = secondaryLanguage === 'off' || secondaryLanguage === 'auto' ? null : candidates.find(function(track) {
         return track !== selectedTrack && (track.language || '').toLowerCase().split(/[-_]/)[0] === secondaryLanguage;
       }) || null;
       if (previousSecondary && previousSecondary !== secondaryTrack && previousSecondary !== selectedTrack) {
-        const record = binding.modes.find(function (item) { return item.track === previousSecondary; });
+        const record = binding.modes.find(function(item) { return item.track === previousSecondary; });
         if (record && record.original !== 'showing') {
           restoreMode(record); binding.modes.splice(binding.modes.indexOf(record), 1);
         }
       }
-      candidates.forEach(function (track) {
+      candidates.forEach(function(track) {
         if ((track === selectedTrack || track === secondaryTrack) && track.mode !== 'hidden') setMode(track, 'hidden');
         else if (track !== selectedTrack && track.mode === 'showing') setMode(track, 'hidden');
       });
-      Array.from(video.querySelectorAll('track')).forEach(function (element) {
+      Array.from(video.querySelectorAll('track')).forEach(function(element) {
         if (!binding.trackElements.has(element)) {
           binding.trackElements.add(element);
           listen(element, 'load', refreshText);
         }
       });
-      candidates.forEach(function (track) {
+      candidates.forEach(function(track) {
         if (!binding.hookedTracks.has(track)) {
           binding.hookedTracks.add(track);
           listen(track, 'cuechange', refreshText);
@@ -328,7 +328,7 @@
     function cueText(cue) {
       try {
         if (typeof cue.getCueAsHTML === 'function') return serializeText(cue.getCueAsHTML());
-      } catch (_) {}
+      } catch (_) { }
       return String(cue.text || '').replace(/<br\s*\/?>/gi, '\n');
     }
     function trackText(track) {
@@ -353,9 +353,9 @@
     function collect(selector, scope, opacitySensitive) {
       if (!scope) return [];
       let nodes = [];
-      try { nodes = Array.from(scope.querySelectorAll(selector)).slice(0, MAX_NODES); } catch (_) {}
+      try { nodes = Array.from(scope.querySelectorAll(selector)).slice(0, MAX_NODES); } catch (_) { }
       if (scope.matches && scope.matches(selector)) nodes.unshift(scope);
-      return nodes.filter(function (node) {
+      return nodes.filter(function(node) {
         return node.closest(PLAYERS) === video.closest(PLAYERS) && scope.querySelectorAll('video').length === 1 && visible(node, opacitySensitive);
       });
     }
@@ -366,22 +366,22 @@
       let nodes = collect('.ytp-caption-segment', player);
       if (nodes.length) return nodes.map(serializeText).join(' ').slice(0, MAX_TEXT);
       if (secondaryLanguage === 'auto') {
-        const rows = collect('.player-subs .sub-line', player, true).map(function (node) {
-          const classLanguage = Array.from(node.classList).map(function (name) { return /^sub-([a-z]{2,3})$/i.exec(name); }).filter(Boolean)[0];
+        const rows = collect('.player-subs .sub-line', player, true).map(function(node) {
+          const classLanguage = Array.from(node.classList).map(function(name) { return /^sub-([a-z]{2,3})$/i.exec(name); }).filter(Boolean)[0];
           const language = (classLanguage ? classLanguage[1] : node.getAttribute('lang') || '').toLowerCase().split(/[-_]/)[0];
           return { language: language, text: serializeText(node).trim() };
-        }).filter(function (row) { return row.language && row.language !== 'en' && row.text; });
+        }).filter(function(row) { return row.language && row.language !== 'en' && row.text; });
         const language = rows.length && rows[0].language;
-        if (language) domSecondary = rows.filter(function (row) { return row.language === language; }).map(function (row) { return row.text; }).join('\n').slice(0, MAX_TEXT);
+        if (language) domSecondary = rows.filter(function(row) { return row.language === language; }).map(function(row) { return row.text; }).join('\n').slice(0, MAX_TEXT);
       }
-      nodes = collect('.player-subs .sub-line.sub-en', player).filter(function (node) { return serializeText(node).trim(); });
+      nodes = collect('.player-subs .sub-line.sub-en', player).filter(function(node) { return serializeText(node).trim(); });
       if (nodes.length) {
         if (secondaryLanguage !== 'auto' && secondaryLanguage !== 'off' && secondaryLanguage !== 'en') {
-          domSecondary = collect('.player-subs .sub-line.sub-' + secondaryLanguage, player).map(serializeText).filter(function (text) { return text.trim(); }).join('\n').slice(0, MAX_TEXT);
+          domSecondary = collect('.player-subs .sub-line.sub-' + secondaryLanguage, player).map(serializeText).filter(function(text) { return text.trim(); }).join('\n').slice(0, MAX_TEXT);
         }
         return nodes.map(serializeText).join('\n').slice(0, MAX_TEXT);
       }
-      nodes = collect(SITE_ADAPTERS.join(','), player).filter(function (node) { return serializeText(node).trim(); });
+      nodes = collect(SITE_ADAPTERS.join(','), player).filter(function(node) { return serializeText(node).trim(); });
       if (nodes.length) return nodes.map(serializeText).join('\n').slice(0, MAX_TEXT);
       for (let i = 0; i < ADAPTERS.length; i += 1) {
         nodes = collect(ADAPTERS[i], player);
@@ -397,7 +397,7 @@
         return;
       }
       const knownPlayer = video.closest(PLAYERS);
-      binding.styleRecords = binding.styleRecords.filter(function (record) {
+      binding.styleRecords = binding.styleRecords.filter(function(record) {
         if (player && record.element.isConnected && player.contains(record.element) && record.element.closest(PLAYERS) === knownPlayer) return true;
         restoreStyle(record); return false;
       });
@@ -408,7 +408,7 @@
         '.shaka-video-container .shaka-text-container', '.dplayer .dplayer-subtitle',
         SITE_ADAPTERS.join(',')
       ];
-      selectors.forEach(function (selector) {
+      selectors.forEach(function(selector) {
         collect(selector, player).forEach(styleRecord);
       });
     }
@@ -438,23 +438,23 @@
       emit(text, secondary);
     }
     function bindEvents() {
-      listen(video, 'loadedmetadata', function () { clearDomCues(); refreshText(); });
+      listen(video, 'loadedmetadata', function() { clearDomCues(); refreshText(); });
       listen(video, 'emptied', clearDomCues);
-      listen(video, 'seeking', function () { finishDomCue(lastDomTime); lastDomTime = null; });
+      listen(video, 'seeking', function() { finishDomCue(lastDomTime); lastDomTime = null; });
       listen(video, 'timeupdate', refreshText);
       listen(video, 'seeked', refreshText);
       listen(root, 'yt-navigate-finish', refreshText);
       if (root.PerformanceObserver && currentYoutubeIdentity()) {
-        const observer = new root.PerformanceObserver(function (list) {
+        const observer = new root.PerformanceObserver(function(list) {
           if (enabled && !disposed && !(selectedTrack && selectedTrack.cues && selectedTrack.cues.length)) syncYoutube(list.getEntries());
         });
         observer.observe({ type: 'resource', buffered: true });
         binding.observers.push(observer);
       }
       const list = video.textTracks;
-      if (list) ['addtrack', 'removetrack', 'change'].forEach(function (name) { listen(list, name, refreshText); });
+      if (list) ['addtrack', 'removetrack', 'change'].forEach(function(name) { listen(list, name, refreshText); });
       if (binding.player && root.MutationObserver) {
-        const observer = new root.MutationObserver(function () { refreshText(); });
+        const observer = new root.MutationObserver(function() { refreshText(); });
         observer.observe(binding.player, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'aria-hidden', 'aria-selected', 'aria-checked', 'aria-current', 'aria-pressed', 'hidden', 'lang', 'style'] });
         binding.observers.push(observer);
       }
@@ -519,14 +519,14 @@
       }
       if (cues && cues.length) return result;
       syncYoutube();
-      if (youtubeCues.length) return youtubeCues.map(function (cue) { return { ...cue }; });
+      if (youtubeCues.length) return youtubeCues.map(function(cue) { return { ...cue }; });
       observeDom(readDom());
-      domCues.forEach(function (cue) { result.push({ ...cue }); });
+      domCues.forEach(function(cue) { result.push({ ...cue }); });
       if (domCue) {
         const end = Math.min(Number.isFinite(video.duration) ? video.duration : Infinity, video.currentTime + 2);
         if (end > domCue.start) result.push({ start: domCue.start, end: end, text: domCue.text, estimated: true });
       }
-      return result.sort(function (a, b) { return a.start - b.start || a.end - b.end; });
+      return result.sort(function(a, b) { return a.start - b.start || a.end - b.end; });
     }
     async function whenCuesReady() {
       if (!enabled || disposed || selectedTrack && selectedTrack.cues && selectedTrack.cues.length) return;

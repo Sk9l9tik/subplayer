@@ -1,4 +1,4 @@
-(function () {
+(function() {
   'use strict';
   if (window.__subplayerContentLoaded) return;
   window.__subplayerContentLoaded = true;
@@ -628,7 +628,7 @@
         clearInterval(interval); clearTimeout(timeout); clearTimeout(seekTimeout); video.removeEventListener('seeked', seekDone); video.removeEventListener('timeupdate', checkEnd);
         if (stream) stream.getTracks().forEach(track => track.stop());
         video.pause(); video.playbackRate = previousRate;
-        try { video.currentTime = previousTime; } catch (_) {}
+        try { video.currentTime = previousTime; } catch (_) { }
         if (cancel === stop) cancel = null;
       }
       function stop(error) {
@@ -762,7 +762,7 @@
     if (state.resumeAfterDialog) {
       state.resumeAfterDialog = false;
       if (!state.disposed) {
-        try { Promise.resolve(state.video.play()).catch(() => {}); } catch (_) {}
+        try { Promise.resolve(state.video.play()).catch(() => { }); } catch (_) { }
       }
     }
   }
@@ -880,7 +880,7 @@
       const localTranslations = [local.translation, ...(Array.isArray(local.senses) ? local.senses.flatMap(sense => sense.translations || []) : [])].filter(Boolean);
       translation.textContent = [...new Set(localTranslations.map(value => String(value).slice(0, MAX_TEXT)))].join('\n');
       layoutDialog(state, menu);
-    }).catch(() => {});
+    }).catch(() => { });
     anki.addEventListener('click', async () => {
       anki.disabled = true; anki.textContent = 'Loading subtitles…';
       if (!state.imported) await state.captionSource.whenCuesReady();
@@ -1215,12 +1215,12 @@
     let globalAppearance = null;
     let siteAppearances = {};
     function currentSite() {
-      try { if (window.top.location.hostname) return window.top.location.hostname.toLowerCase().replace(/\.$/, ''); } catch (_) {}
+      try { if (window.top.location.hostname) return window.top.location.hostname.toLowerCase().replace(/\.$/, ''); } catch (_) { }
       try {
         const ancestors = window.location.ancestorOrigins;
         if (ancestors && ancestors.length) return new URL(ancestors[ancestors.length - 1]).hostname.toLowerCase().replace(/\.$/, '');
-      } catch (_) {}
-      try { if (document.referrer) return new URL(document.referrer).hostname.toLowerCase().replace(/\.$/, ''); } catch (_) {}
+      } catch (_) { }
+      try { if (document.referrer) return new URL(document.referrer).hostname.toLowerCase().replace(/\.$/, ''); } catch (_) { }
       return window.location.hostname.toLowerCase().replace(/\.$/, '');
     }
     const hostname = currentSite();
@@ -1245,7 +1245,7 @@
       if (globalRevision === 0) globalAppearance = saved.subtitleAppearance;
       if (siteRevision === 0) siteAppearances = saved[siteKey] || {};
       applyAppearance();
-    }).catch(() => {});
+    }).catch(() => { });
   }
   if (typeof browser !== 'undefined' && browser.runtime && browser.runtime.onMessage) browser.runtime.onMessage.addListener(message => {
     if (!message || !['toggle', 'import', 'settings'].includes(message.action)) return;

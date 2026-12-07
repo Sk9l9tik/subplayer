@@ -85,7 +85,7 @@
       document.dispatchEvent(new CustomEvent("dictionarychange"));
     } catch (error) {
       message.textContent = error.message || t("Could not update dictionaries."); message.classList.add("error"); message.dataset.severity = "error"; message.dataset.label = t("Error"); message.setAttribute("role", "alert");
-      await refresh().catch(() => {});
+      await refresh().catch(() => { });
     } finally { busy = false; body.disabled = false; }
   }
   form.addEventListener("submit", event => {

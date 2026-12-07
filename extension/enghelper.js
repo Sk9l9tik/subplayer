@@ -194,7 +194,13 @@
     const sources = Array.isArray(bundle.files.cefr) ? bundle.files.cefr : [bundle.files.cefr];
     const rows = [];
     for (const source of sources) rows.push(await rowsFor(source, word));
-    return rows.flat().find(row => row.length > 2 && row[1] === pos)?.[2] || rows.map(source => source.map(row => row[2]).filter(Boolean).sort()[0]).find(Boolean) || "";
+    const match = rows.flat().find(row => row.length > 2 && row[1] === pos);
+    if (match?.[2]) return match[2];
+    for (const source of rows) {
+      const level = source.map(row => row[2]).filter(Boolean).sort()[0];
+      if (level) return level;
+    }
+    return "";
   }
 
   async function freeLookup(bundle, word) {

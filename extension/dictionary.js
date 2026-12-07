@@ -185,8 +185,10 @@
   const nativeNames = { wiktionary: "wiktionary.tsv", simple: "simple.tsv", cefr: "cefr.tsv", frequency: "frequency.tsv", audio: "index.tsv" };
   function descriptor(id, type, name, data, priority = 0) {
     const files = data.bundle?.sourceFiles || [];
-    return { id, type, name, enabled: true, priority, count: data.entries?.length ?? data.bundle?.count ?? 0,
-      files: files.map(file => ({ name: file.name === "index.tsv" ? "audio/index.tsv" : file.name, size: file.size })) };
+    return {
+      id, type, name, enabled: true, priority, count: data.entries?.length ?? data.bundle?.count ?? 0,
+      files: files.map(file => ({ name: file.name === "index.tsv" ? "audio/index.tsv" : file.name, size: file.size }))
+    };
   }
   async function allEntries() {
     const db = await open();
@@ -224,8 +226,10 @@
   async function saveSources(state) {
     const revision = Date.now() + ":" + Math.random();
     const active = state.sources.filter(source => source.enabled);
-    const meta = { name: "Dictionaries", mode: "managed", revision, count: active.reduce((sum, source) => sum + source.count, 0),
-      files: state.sources.flatMap(source => source.files.length ? source.files : [{ name: source.name, size: null }]), warnings: [] };
+    const meta = {
+      name: "Dictionaries", mode: "managed", revision, count: active.reduce((sum, source) => sum + source.count, 0),
+      files: state.sources.flatMap(source => source.files.length ? source.files : [{ name: source.name, size: null }]), warnings: []
+    };
     const db = await open();
     try {
       await new Promise((resolve, reject) => {

@@ -1,4 +1,4 @@
-(function (root) {
+(function(root) {
   'use strict';
 
   function timestamp(value) {
@@ -27,7 +27,7 @@
       const value = body.join('\n').replace(/<br\s*\/?>/gi, '\n').replace(/<\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}>/g, '').replace(/<\/?(?:i|b|u|c(?:\.[^ >]+)?|v(?: [^>]*)?)>/gi, '').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').trim();
       if (value && cues.length < 20000) cues.push({ start: start, end: end, text: value.slice(0, 10000) });
     }
-    return cues.sort(function (a, b) { return a.start - b.start || a.end - b.end; });
+    return cues.sort(function(a, b) { return a.start - b.start || a.end - b.end; });
   }
 
   function parseYoutube(text) {
@@ -38,25 +38,29 @@
       if (source.trim().startsWith('{')) {
         const data = JSON.parse(source);
         if (!Array.isArray(data.events)) return [];
-        entries = data.events.slice(0, 20000).map(function (event) {
-          return { start: event.tStartMs, duration: event.dDurationMs, scale: 1000, window: event.wWinId,
-            text: Array.isArray(event.segs) ? event.segs.map(function (segment) { return typeof segment.utf8 === 'string' ? segment.utf8 : ''; }).join('') : '' };
+        entries = data.events.slice(0, 20000).map(function(event) {
+          return {
+            start: event.tStartMs, duration: event.dDurationMs, scale: 1000, window: event.wWinId,
+            text: Array.isArray(event.segs) ? event.segs.map(function(segment) { return typeof segment.utf8 === 'string' ? segment.utf8 : ''; }).join('') : ''
+          };
         });
       } else {
         if (!root.DOMParser) return [];
         const document = new root.DOMParser().parseFromString(source, 'text/xml');
         if (document.querySelector('parsererror')) return [];
-        entries = Array.from(document.querySelectorAll('text,p')).slice(0, 20000).map(function (node) {
+        entries = Array.from(document.querySelectorAll('text,p')).slice(0, 20000).map(function(node) {
           const legacy = node.localName === 'text';
-          return { start: node.getAttribute(legacy ? 'start' : 't'), duration: node.getAttribute(legacy ? 'dur' : 'd'),
-            scale: legacy ? 1 : 1000, window: node.getAttribute('w') || undefined, text: node.textContent };
+          return {
+            start: node.getAttribute(legacy ? 'start' : 't'), duration: node.getAttribute(legacy ? 'dur' : 'd'),
+            scale: legacy ? 1 : 1000, window: node.getAttribute('w') || undefined, text: node.textContent
+          };
         });
       }
     } catch (_) { return []; }
     const cues = [], windows = new Map();
-    entries.filter(function (entry) {
+    entries.filter(function(entry) {
       return entry.start !== null && entry.start !== undefined && entry.start !== '' && Number.isFinite(Number(entry.start)) && Number(entry.start) >= 0 && String(entry.text || '').trim();
-    }).sort(function (a, b) { return Number(a.start) / a.scale - Number(b.start) / b.scale; }).forEach(function (entry) {
+    }).sort(function(a, b) { return Number(a.start) / a.scale - Number(b.start) / b.scale; }).forEach(function(entry) {
       const start = Number(entry.start) / entry.scale;
       const missingDuration = entry.duration === null || entry.duration === undefined || entry.duration === '';
       const duration = missingDuration ? NaN : Number(entry.duration) / entry.scale;
@@ -70,7 +74,7 @@
       windows.set(entry.window, cue);
       cues.push(cue);
     });
-    return cues.filter(function (cue) { return Number.isFinite(cue.end) && cue.end > cue.start; });
+    return cues.filter(function(cue) { return Number.isFinite(cue.end) && cue.end > cue.start; });
   }
 
   const indexes = new WeakMap();
@@ -104,13 +108,13 @@
   }
 
   function sentences(cues) {
-    const ordered = cues.filter(function (cue) {
+    const ordered = cues.filter(function(cue) {
       return Number.isFinite(cue.start) && Number.isFinite(cue.end) && cue.end > cue.start && String(cue.text || '').trim();
-    }).map(function (cue) {
+    }).map(function(cue) {
       return { start: cue.start, end: cue.end, text: String(cue.text).replace(/\s+/g, ' ').trim(), estimated: !!cue.estimated };
-    }).sort(function (a, b) { return a.start - b.start || a.end - b.end; });
+    }).sort(function(a, b) { return a.start - b.start || a.end - b.end; });
     const unique = [];
-    ordered.forEach(function (cue, index) {
+    ordered.forEach(function(cue, index) {
       const previous = ordered[index - 1], tail = unique[unique.length - 1];
       if (previous && previous.text === cue.text && (cue.start < previous.end || previous.estimated && cue.estimated && cue.start === previous.end)) {
         tail.end = Math.max(tail.end, cue.end); tail.estimated = tail.estimated || cue.estimated;
@@ -118,14 +122,14 @@
       }
       if (previous && cue.start - previous.end < 1.5 && previous.text !== cue.text) {
         const before = previous.text.split(' '), after = cue.text.split(' ');
-        const normalized = function (word) { return word.replace(/[.!?…。！？]+["'”’)}\]]*$/, ''); };
+        const normalized = function(word) { return word.replace(/[.!?…。！？]+["'”’)}\]]*$/, ''); };
         const tokens = before.map(normalized), next = after.map(normalized);
         const minimum = before.length === 1 && after.length > 1 &&
           (cue.start < previous.end || previous.estimated && cue.estimated) ? 1 : 2;
         let shared = Math.min(tokens.length, next.length);
-        while (shared >= minimum && !next.slice(0, shared).every(function (word, at) { return word === tokens[tokens.length - shared + at]; })) shared -= 1;
+        while (shared >= minimum && !next.slice(0, shared).every(function(word, at) { return word === tokens[tokens.length - shared + at]; })) shared -= 1;
         if (shared >= minimum && (cue.start < previous.end || previous.estimated && cue.estimated ||
-            !/[.!?…。！？]["'”’)}\]]*$/.test(previous.text))) {
+          !/[.!?…。！？]["'”’)}\]]*$/.test(previous.text))) {
           const last = before[before.length - 1], updated = after[shared - 1];
           if (updated.length > last.length && updated.startsWith(last)) tail.text = tail.text.slice(0, -last.length) + updated;
           const removed = after.slice(0, shared).join(' ').length;
@@ -144,7 +148,7 @@
     function flush() {
       if (!batch.length) return;
       let text = '';
-      const pieces = batch.map(function (cue) {
+      const pieces = batch.map(function(cue) {
         if (text) text += ' ';
         const from = text.length;
         text += cue.text;
@@ -159,11 +163,11 @@
         for (let index = pieceIndex; index < pieces.length && pieces[index].from < to; index += 1) covered.push(pieces[index]);
         const first = covered[0], last = covered[covered.length - 1];
         const start = first.cue.start + Math.max(0, from - first.from) / first.cue.text.length * (first.cue.end - first.cue.start);
-        const end = Math.max.apply(null, covered.map(function (piece) {
+        const end = Math.max.apply(null, covered.map(function(piece) {
           const fraction = Math.min(piece.to, to) - piece.from;
           return piece.cue.start + fraction / piece.cue.text.length * (piece.cue.end - piece.cue.start);
         }));
-        const sentence = { start: start, end: end, text: selected, estimated: from > first.from || to < last.to || covered.some(function (piece) { return piece.cue.estimated; }) };
+        const sentence = { start: start, end: end, text: selected, estimated: from > first.from || to < last.to || covered.some(function(piece) { return piece.cue.estimated; }) };
         while (result.length && sentence.start < result[result.length - 1].end - .000001) {
           const previous = result.pop();
           sentence.start = Math.min(previous.start, sentence.start);
@@ -188,8 +192,8 @@
         add(from, to); from = to;
       }
       if (from < text.length) {
-        let fragment = from, fragmentStart = pieces.find(function (piece) { return piece.to > from; }).cue.start;
-        pieces.forEach(function (piece) {
+        let fragment = from, fragmentStart = pieces.find(function(piece) { return piece.to > from; }).cue.start;
+        pieces.forEach(function(piece) {
           if (piece.to <= fragment) return;
           if (piece.from > fragment && piece.cue.end - fragmentStart > 10) {
             add(fragment, piece.from); fragment = piece.from; fragmentStart = piece.cue.start;
@@ -199,7 +203,7 @@
       }
       batch = []; batchEnd = -Infinity;
     }
-    unique.forEach(function (cue) {
+    unique.forEach(function(cue) {
       if (batch.length && cue.start - batchEnd >= 1.5) flush();
       batch.push(cue); batchEnd = Math.max(batchEnd, cue.end);
     });
