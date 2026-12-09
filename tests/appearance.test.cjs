@@ -294,6 +294,105 @@ test('inline HSV picker supports pointer, keyboard and HEX edits and persists si
     await page.locator('#appearance-color').waitFor();
     assert.equal(await page.locator('#appearance-color').inputValue(), '#40a070');
     assert.equal(await page.evaluate(() => window.windowCreateCalls), 0);
+
+    await page.goto('http://editor.test/options.html');
+    const optionsControl = page.locator('#appearance-color');
+    await optionsControl.waitFor();
+    const optionsRow = optionsControl.locator('xpath=../..');
+    const optionsSwatch = optionsRow.locator('button.color-swatch');
+    const nextRow = page.locator('#appearance-outlineColor').locator('xpath=../..');
+    await optionsSwatch.scrollIntoViewIfNeeded();
+    const nextRowTop = await nextRow.evaluate(el => el.offsetTop);
+    await optionsSwatch.click();
+    const optionsPalette = optionsRow.locator('.color-picker');
+    assert.equal(await optionsPalette.isVisible(), true, 'settings uses the same inline picker');
+    assert.equal(await optionsPalette.evaluate(el => getComputedStyle(el).position), 'absolute');
+    assert.equal(await page.locator('input[type=color]').count(), 0);
+    const optionsBounds = await optionsPalette.boundingBox();
+    assert.equal(optionsBounds.width, 270, 'settings picker is compact, not an unstyled full-width row');
+    assert.equal(await nextRow.evaluate(el => el.offsetTop), nextRowTop, 'opening the palette does not move following settings');
+    const optionsSquare = optionsPalette.locator('.color-square');
+    assert.equal((await optionsSquare.boundingBox()).height, 142, 'settings renders the saturation/value square');
+    assert.match(await optionsSquare.evaluate(el => getComputedStyle(el).backgroundImage), /linear-gradient/);
+    assert.match(await optionsPalette.locator('.color-hue').evaluate(el => getComputedStyle(el).backgroundImage), /linear-gradient/);
+    assert.equal((await optionsPalette.locator('.color-sample').boundingBox()).width, 32);
+    const optionsHex = optionsPalette.locator('.color-hex');
+    await optionsHex.fill('#ff0000');
+    await optionsPalette.locator('.color-hue').fill('120');
+    assert.equal(await optionsControl.inputValue(), '#00ff00');
+    await optionsPalette.locator('.color-hue').fill('0');
+    await optionsSquare.click({ position: { x: 126, y: 71 } });
+    assert.equal(await optionsControl.inputValue(), '#804040');
+    await optionsHex.fill('#aabbcc');
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('saved')).subtitleAppearance.color === '#aabbcc');
+    await optionsHex.press('Escape');
+    assert.equal(await optionsPalette.isVisible(), false);
+    await page.reload();
+    await optionsControl.waitFor();
+    assert.equal(await optionsControl.inputValue(), '#aabbcc', 'settings palette edits survive reload');
+  } finally { await browser.close(); }
+});
+
+test('Appearance palette follows its swatch and dismisses outside the picker on both surfaces', async () => {
+  const browser = await launch();
+  try {
+    for (const surface of ['popup.html', 'options.html']) {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      await page.route('http://palette.test/**', async route => {
+        const file = new URL(route.request().url()).pathname.slice(1);
+        const contentType = file.endsWith('.js') ? 'application/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html';
+        await route.fulfill({ body: await fs.readFile('extension/' + file), contentType });
+      });
+      await page.addInitScript(() => {
+        window.browser = {
+          storage: { local: { get: async () => ({}), set: async () => {} } },
+          tabs: { query: async () => [] }
+        };
+      });
+      await page.goto('http://palette.test/' + surface);
+      const control = page.locator('#appearance-color');
+      const row = control.locator('xpath=../..');
+      const swatch = row.locator('.color-swatch');
+      const palette = row.locator('.color-picker');
+      await swatch.click();
+      for (const width of [1280, 760, 420]) {
+        await page.setViewportSize({ width, height: 720 });
+        await palette.scrollIntoViewIfNeeded();
+        await page.waitForFunction(() => {
+          const swatch = document.querySelector('#appearance-color').previousElementSibling;
+          const palette = document.getElementById('appearance-color-picker');
+          const arrow = getComputedStyle(palette, '::before');
+          const arrowCenter = palette.getBoundingClientRect().left + palette.clientLeft + parseFloat(arrow.left) + parseFloat(arrow.width) / 2;
+          const box = swatch.getBoundingClientRect();
+          return Math.abs(arrowCenter - (box.left + box.width / 2)) <= 1;
+        }, null, { timeout: 3000 });
+        const bounds = await palette.boundingBox();
+        assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width, `${surface} palette stays in the viewport at ${width}px`);
+      }
+      await palette.locator('.color-square').click({ position: { x: 80, y: 50 } });
+      assert.equal(await palette.isVisible(), true, 'selecting a color keeps the picker open');
+      await palette.locator('.color-hex').fill('#2468ac');
+      assert.equal(await control.inputValue(), '#2468ac');
+      await row.locator('label').first().click();
+      assert.equal(await palette.isVisible(), false, 'clicking the row label dismisses the picker');
+      await swatch.click();
+      await control.click();
+      assert.equal(await palette.isVisible(), false, 'the inline HEX field is outside the picker');
+      await swatch.click();
+      await page.getByLabel('Subtitle Outline Color', { exact: true }).focus();
+      assert.equal(await palette.isVisible(), false, 'moving keyboard focus to another control dismisses the picker');
+      await swatch.click();
+      await swatch.click();
+      assert.equal(await palette.isVisible(), false, 'swatch still toggles the picker');
+      await swatch.click();
+      await palette.locator('.color-hex').press('Escape');
+      assert.equal(await palette.isVisible(), false);
+      assert.equal(await swatch.evaluate(el => document.activeElement === el), true);
+      await swatch.click();
+      await page.locator('.preview').click();
+      assert.equal(await palette.isVisible(), false, 'clicking outside the row dismisses the picker');
+      await page.close();
+    }
   } finally { await browser.close(); }
 });
 

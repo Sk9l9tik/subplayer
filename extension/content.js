@@ -27,12 +27,12 @@
     :host{all:initial;color:#ededee;font:14px/1.45 system-ui,sans-serif;color-scheme:dark}
     *{box-sizing:border-box}
     .root{position:absolute;pointer-events:none;overflow:hidden;font:14px/1.45 system-ui,sans-serif;color:#ededee}
-    .caption{position:absolute;min-width:0;overflow:hidden;padding-block:var(--subtitle-line-padding,0px);text-align:center;line-height:1;color:white;pointer-events:none;overflow-wrap:anywhere;filter:blur(var(--subtitle-blur,0px))}
+    .caption{position:absolute;min-width:0;overflow:hidden;text-align:center;line-height:1;color:white;pointer-events:none;overflow-wrap:anywhere;filter:blur(var(--subtitle-blur,0px))}
     .caption:hover{filter:none}
     .caption-row{white-space:pre-line}
     .caption-line{background:var(--subtitle-background,rgba(0,0,0,.8));padding:var(--subtitle-line-padding,0px) 5px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
-    .word{display:inline;border:0;border-radius:0;background:none;color:inherit;font:inherit;padding:0;cursor:pointer;pointer-events:auto;overflow-wrap:anywhere}
-    .word:hover,.word:focus-visible,.word.selected{background:#aaa32c88;outline:1px solid #dbd16b}
+    .word{display:inline;border:0;border-radius:0;background:none;color:inherit;font:inherit;line-height:normal;padding:0;cursor:pointer;pointer-events:auto;overflow-wrap:anywhere}
+    .word:hover,.word:focus-visible,.word.selected{background:#aaa32c88;outline:1px solid #dbd16b;outline-offset:-1px}
     .bar{position:absolute;left:4px;bottom:4px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;background:#252528;border:1px solid #48484e;border-radius:7px;pointer-events:auto;overflow:auto}
     .button{color:#e9e9ed;background:#39393f;border:1px solid #505057;border-radius:5px;padding:6px 10px;cursor:pointer;font:inherit;white-space:nowrap}
     .button:hover{background:#4b4b54}.button:focus-visible{outline:2px solid #e6cb73;outline-offset:2px}.button:disabled{opacity:.5;cursor:wait}

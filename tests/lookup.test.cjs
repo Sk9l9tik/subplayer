@@ -57,11 +57,35 @@ test('local dictionary fields remain authoritative while Yandex translates the s
   assert.equal(result.warning, '');
 });
 
-test('Yandex marked-word translation fills only absent local translation', async () => {
-  const api = setup(async () => yandexReply('Say <b>привет</b>.'));
+test('Yandex alignment never becomes a dictionary translation when the local entry has none', async () => {
+  const calls = [];
+  const api = setup(async url => {
+    calls.push(String(url));
+    return yandexReply('Say <b>привет</b>.');
+  });
   const result = await api.lookup(message, { definition: 'hello greeting' }, configured(api));
-  assert.equal(result.translation, 'привет');
+  assert.equal(result.translation, '');
+  assert.equal(result.alignedSentence, 'привет');
   assert.equal(result.sentenceTranslation, 'Say привет.');
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /^https:\/\/translate\.yandex\.net\//);
+});
+
+test('dictionary translations stay stable while Yandex alignment changes with subtitle context', async () => {
+  const calls = [];
+  const replies = ['Мы <b>сделаем</b> это.', 'Я не знаю, <b>что</b> делать.'];
+  const api = setup(async url => {
+    calls.push(String(url));
+    return yandexReply(replies.shift());
+  });
+  const entry = { definition: 'An object or idea.', translation: 'вещь' };
+  const first = await api.lookup({ word: 'thing', sentence: 'The first thing we do is install it.' }, entry, configured(api));
+  const second = await api.lookup({ word: 'thing', sentence: 'I do not know what thing to choose.' }, entry, configured(api));
+  assert.deepEqual([first.translation, second.translation], ['вещь', 'вещь']);
+  assert.deepEqual([first.alignedSentence, second.alignedSentence], ['сделаем', 'что']);
+  assert.deepEqual([first.sentenceTranslation, second.sentenceTranslation], ['Мы сделаем это.', 'Я не знаю, что делать.']);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(url => /^https:\/\/translate\.yandex\.net\//.test(url)));
 });
 
 test('explicit OpenRouter retry rotates semicolon models after failure and preserves local fields', async () => {
@@ -348,8 +372,64 @@ test('streaming retranslate sends stream:true, emits partial content per SSE del
   assert.equal(answer.alignedSentence, 'привет');
 });
 
+test('streaming processes split UTF-8 SSE data and a final event without a newline', async () => {
+  const partials = [];
+  const payload = 'data: ' + JSON.stringify({ choices: [{ delta: { content: JSON.stringify({ sentenceTranslation: 'Привет.', alignedSentence: 'привет' }) } }] });
+  const bytes = new TextEncoder().encode(payload);
+  const api = setup(async () => ({ ok: true, body: { getReader() {
+    let offset = 0;
+    return { read: async () => {
+      if (offset >= bytes.length) return { done: true };
+      const end = Math.min(offset + 7, bytes.length);
+      const value = bytes.slice(offset, end); offset = end;
+      return { done: false, value };
+    } };
+  } } }));
+  const answer = await api.retranslateStream(message, null, api.settings({ openRouterKey: 'k', openRouterModel: 'qwen3.7-max' }), partial => partials.push(partial));
+  assert.equal(answer.sentenceTranslation, 'Привет.');
+  assert.equal(answer.alignedSentence, 'привет');
+  assert.deepEqual(partials.map(partial => partial.content), [JSON.stringify({ sentenceTranslation: 'Привет.', alignedSentence: 'привет' })]);
+});
+
 test('streaming falls back to the plain answer when the API ignores stream and returns a single JSON body', async () => {
   const api = setup(async () => ({ ok: true, text: async () => JSON.stringify({ choices: [{ message: { content: JSON.stringify({ sentenceTranslation: 'Скажи привет.', alignedSentence: 'привет' }) } }] }) }));
   const answer = await api.retranslateStream(message, null, api.settings({ openRouterKey: 'k', openRouterModel: 'qwen3.7-max', translationUrl: 'https://tokenharbor.ai/v1' }), () => {});
   assert.equal(answer.sentenceTranslation, 'Скажи привет.');
+});
+
+
+test('streaming API errors rotate fallback models and surface the provider error when all fail', async () => {
+  const requests = [];
+  let failAll = false;
+  const api = setup(async (_url, options) => {
+    const { model } = JSON.parse(options.body);
+    requests.push(model);
+    if (failAll || model === 'provider/first') return sseBody(['data: {"error":{"message":"quota exceeded"}}\n\n']);
+    return sseBody(['data: ' + JSON.stringify({ choices: [{ delta: { content: JSON.stringify({ sentenceTranslation: 'Привет.', alignedSentence: 'привет' }) } }] }) + '\n\ndata: [DONE]\n\n']);
+  });
+  assert.equal((await api.retranslateStream(message, null, configured(api), () => {})).sentenceTranslation, 'Привет.');
+  assert.deepEqual(requests, ['provider/first', 'provider/second']);
+  failAll = true;
+  await assert.rejects(api.retranslateStream(message, null, configured(api), () => {}), /quota exceeded/);
+});
+
+test('streaming rejects empty, incomplete and oversized responses and cancels the reader', async () => {
+  const valid = 'data: ' + JSON.stringify({ choices: [{ delta: { content: JSON.stringify({ sentenceTranslation: 'Привет.', alignedSentence: 'привет' }) } }] }) + '\n\ndata: [DONE]\n\n';
+  for (const [source, error] of [
+    ['data: [DONE]\n\n', /invalid or incomplete/],
+    ['data: {"choices":[{"delta":{"content":"{"}}]}\n\n', /invalid or incomplete/],
+    ['x'.repeat(1024 * 1024 + 1), /response too large/],
+    [valid + 'data: {"error":{"message":"ignore after done"}}\n\n', null]
+  ]) {
+    let cancelled = false, released = false, read = false;
+    const api = setup(async () => ({ ok: true, body: { getReader: () => ({
+      read: async () => { if (read) return { done: true }; read = true; return { value: new TextEncoder().encode(source), done: false }; },
+      cancel: async () => { cancelled = true; }, releaseLock: () => { released = true; }
+    }) } }));
+    const request = api.retranslateStream(message, null, configured(api, { openRouterKey: 'key', openRouterModel: 'model' }), () => {});
+    if (error) await assert.rejects(request, error);
+    else assert.equal((await request).sentenceTranslation, 'Привет.');
+    assert.equal(cancelled, true);
+    assert.equal(released, true);
+  }
 });

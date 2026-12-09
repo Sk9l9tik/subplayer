@@ -55,6 +55,66 @@ test('wrapped backgrounds join and bottom captions clear visible player controls
   } finally { await browser.close(); }
 });
 
+test('subtitle text and selection paint stay inside wrapped backgrounds and separate language rows', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 850 } });
+    await page.setContent('<section class="screen-player"><video style="width:800px;height:720px"></video><div class="player-subs"><div class="sub-line sub-en">to the head of Great Wall\nknee-deep, this</div><div class="sub-line sub-ru">Нижние субтитры\nи вторая строка</div></div></section>');
+    await page.evaluate(() => {
+      window.browser = { storage: {
+        local: { get: async () => ({ subtitleAppearance: { secondaryLanguage: 'ru' } }) },
+        onChanged: { addListener(fn) { window.storageChanged = fn; } }
+      }, runtime: { onMessage: { addListener() {} } } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.getByRole('button', { name: 'Great', exact: true }).waitFor();
+    for (const settings of [
+      { size: 48, lineHeight: 1 },
+      { size: 48, lineHeight: 1, shadowWidth: 0, secondaryAppearance: { size: 24, lineHeight: 1, shadowWidth: 0 } },
+      { size: 34, lineHeight: 1, outlineWidth: 5, shadowWidth: 10, secondaryAppearance: { size: 48, lineHeight: 1, outlineWidth: 5, shadowWidth: 10 } },
+      { size: 48, lineHeight: 2, fontFamily: 'serif', italic: true, secondaryAppearance: { size: 24, lineHeight: 2 } }
+    ]) {
+      await page.evaluate(settings => window.storageChanged({ subtitleAppearance: { newValue: { ...settings, secondaryLanguage: 'ru' } } }, 'local'), settings);
+      const rows = await page.locator('.caption-row').evaluateAll(rows => rows.map(row => {
+        const line = row.querySelector('.caption-line');
+        const fragments = [...line.getClientRects()].map(box => ({ top: box.top, bottom: box.bottom }));
+        const words = [...row.querySelectorAll('.word')].map(word => {
+          const range = document.createRange(); range.selectNodeContents(word);
+          const text = range.getBoundingClientRect();
+          return { top: text.top, bottom: text.bottom };
+        });
+        return { fragments, words };
+      }));
+      assert.equal(rows.length, 2);
+      const captionBox = await page.locator('.caption').boundingBox();
+      assert.ok(rows[0].fragments[0].top >= captionBox.y - 0.1 && rows[1].fragments.at(-1).bottom <= captionBox.y + captionBox.height + 0.1, 'caption bounds must contain the first and last backgrounds without clipping');
+      for (const [index, row] of rows.entries()) {
+        assert.ok(row.fragments.length >= 2, 'fixture must include wrapped lines in each language');
+        const value = index ? settings.secondaryAppearance || {} : settings;
+        const paintInset = (value.outlineWidth || 0) + ((value.shadowWidth ?? 1) > 0 ? (value.shadowWidth ?? 1) + 2 : 0);
+        for (const word of row.words) {
+          const fragment = row.fragments.find(box => word.top >= box.top - 0.1 && word.bottom <= box.bottom + 0.1);
+          assert.ok(fragment, 'text must fit in one background fragment');
+          assert.ok(word.top - paintInset >= fragment.top - 0.1 && word.bottom + paintInset <= fragment.bottom + 0.1, 'line backgrounds must reserve space for text outline and shadow');
+        }
+        for (let i = 1; i < row.fragments.length; i++) assert.ok(row.fragments[i].top >= row.fragments[i - 1].bottom - 0.1, 'later lines must not paint over earlier lines');
+      }
+      assert.ok(rows[1].fragments[0].top >= rows[0].fragments.at(-1).bottom - 0.1, 'secondary background must not cover primary subtitles');
+      const word = page.getByRole('button', { name: 'Great', exact: true });
+      await word.hover();
+      await word.focus();
+      await word.evaluate(el => el.classList.add('selected'));
+      const highlight = await word.evaluate(el => {
+        const style = getComputedStyle(el), box = el.getBoundingClientRect();
+        const outside = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
+        const fragments = [...el.parentElement.getClientRects()];
+        return { top: box.top - outside, bottom: box.bottom + outside, fragments: fragments.map(r => ({ top: r.top, bottom: r.bottom })) };
+      });
+      assert.ok(highlight.fragments.some(box => highlight.top >= box.top - 0.1 && highlight.bottom <= box.bottom + 0.1), 'selected, hovered and focused word frame must stay inside its line background');
+    }
+  } finally { await browser.close(); }
+});
+
 test('native controls reserve bottom space but unrelated player controls do not', async () => {
   const browser = await launch();
   try {

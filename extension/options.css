@@ -97,10 +97,21 @@ header,
 #general,
 #anki,
 #services {
+  --control-width: 280px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(180px, 280px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--control-width));
   align-items: center;
   gap: 10px 20px;
+}
+
+#general,
+#translation-provider {
+  --control-width: 140px;
+}
+
+#translation-provider {
+  width: min(100%, var(--control-width));
+  justify-self: end;
 }
 
 #general>h2,
@@ -177,6 +188,12 @@ input:not([type=file]) {
   background: #211f24;
   color: #f3f1f4;
   font: inherit;
+}
+
+#dictionary-type {
+  display: block;
+  width: min(100%, 280px);
+  margin-left: auto;
 }
 
 input[type=file] {
@@ -431,13 +448,23 @@ button:disabled {
 }
 
 .appearance-editor .field {
+  --control-width: 140px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(180px, 240px);
+  grid-template-columns: minmax(0, 1fr) var(--control-width);
   align-items: center;
   gap: 12px;
   margin: 0;
   padding: 7px 12px;
   border-top: 1px solid #29272d;
+}
+
+.appearance-editor .field:has(> .field-control > input[type=range]) {
+  --control-width: 240px;
+}
+
+.appearance-editor .field:has(> .field-control > input[type=text]:not(.color-hex)),
+.appearance-editor .field:has(> .field-control > #appearance-secondaryLanguage) {
+  --control-width: 280px;
 }
 
 .appearance-editor .field label {
@@ -469,6 +496,162 @@ button:disabled {
   width: 44px;
   min-height: 30px;
   padding: 3px;
+}
+
+.appearance-editor .color-field {
+  position: relative;
+}
+
+.appearance-editor .color-field > label {
+  margin: 0;
+}
+
+.appearance-editor .color-field > .field-control {
+  padding: 6px 8px;
+  border: 1px solid #49444d;
+  border-radius: 4px;
+  background: #211f24;
+}
+
+.appearance-editor .color-field > .field-control .color-hex {
+  flex: 1;
+  width: 88px;
+  min-height: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font-family: ui-monospace, monospace;
+}
+
+.appearance-editor .color-swatch {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+  border: 1px solid #817b85;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.appearance-editor .color-swatch[aria-expanded="true"] {
+  outline: 2px solid #ed4f8b;
+  outline-offset: 2px;
+}
+
+.appearance-editor .color-picker {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 12px;
+  z-index: 10;
+  width: 270px;
+  max-width: calc(100% - 24px);
+  padding: 8px;
+  border: 1px solid #494949;
+  border-radius: 5px;
+  background: #2b2b2b;
+  box-shadow: 0 5px 18px #0008;
+}
+
+.appearance-editor .color-picker::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  left: var(--picker-arrow-left, 18px);
+  width: 12px;
+  height: 12px;
+  transform: rotate(45deg);
+  background: #2b2b2b;
+  border-top: 1px solid #494949;
+  border-left: 1px solid #494949;
+}
+
+.appearance-editor .color-square {
+  position: relative;
+  height: 142px;
+  background-image: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent);
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.appearance-editor .color-cursor {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 1px 1px #0008;
+  pointer-events: none;
+}
+
+.appearance-editor .color-hue-row {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 16px 4px;
+}
+
+.appearance-editor .color-sample {
+  flex: 0 0 32px;
+  height: 32px;
+  border: 1px solid #888;
+  border-radius: 50%;
+}
+
+.appearance-editor .color-picker .color-hue {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  height: 14px;
+  min-height: 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: linear-gradient(to right, red, #ff0, #0f0, #0ff, #00f, #f0f, red);
+  cursor: pointer;
+}
+
+.appearance-editor .color-hue::-moz-range-track {
+  background: transparent;
+}
+
+.appearance-editor .color-hue::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: 0 0 2px #000;
+}
+
+.appearance-editor .color-hue::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: 0 0 2px #000;
+}
+
+.appearance-editor .color-hex-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #aaa;
+  font-size: 11px;
+}
+
+.appearance-editor .color-hex-label .color-hex {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #555;
+  padding: 5px 6px;
+  background: #1f1f1f;
+  color: #fff;
 }
 
 .appearance-editor .field-control input[type=checkbox] {
@@ -567,6 +750,15 @@ button:disabled {
   .appearance-editor .field {
     grid-template-columns: minmax(0, 1fr);
     gap: 5px;
+  }
+
+  #general > select,
+  #anki > input,
+  #services > select,
+  #services > input,
+  .appearance-editor .field > .field-control {
+    width: min(100%, var(--control-width));
+    justify-self: end;
   }
 
   .appearance-editor .toggle {

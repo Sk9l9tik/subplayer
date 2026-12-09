@@ -252,7 +252,7 @@ test('connection check reports each service and surfaces Anki warnings', async (
   try {
     await page.getByRole('button', { name: 'Check services', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'AnkiConnect: available; dictionary: 2 entries; translation: configured.' }).waitFor();
-    assert.deepEqual(await page.evaluate(() => window.messages), [{ action: 'status' }]);
+    assert.deepEqual(await page.evaluate(() => window.messages), [{ action: 'status', checkTranslation: true, translationSettings: { translationUrl: 'https://openrouter.ai/api/v1/chat/completions', openRouterKey: 'old-key', openRouterModel: '' } }]);
     await page.evaluate(() => { window.browser.runtime.sendMessage = async message => {
       window.messages.push(message);
       return { ok: true, result: { lookup: true, export: false, dictionariesAvailable: false, translationConfigured: false, dictionary: { name: '', count: 0 }, warning: 'AnkiConnect: connection refused' } };
@@ -396,6 +396,102 @@ test('settings use compact rows with a right-side preview that follows document 
   } finally { await browser.close(); }
 });
 
+test('settings keep short controls compact while giving sliders and long content more room', async () => {
+  const { browser, page } = await launch();
+  try {
+    await page.getByLabel('Subtitle Size value', { exact: true }).waitFor();
+    await page.locator('#appearance-secondaryLanguage').selectOption('auto');
+    await page.locator('[data-secondary-appearance] .color-swatch').first().waitFor();
+    for (const language of ['en', 'ru']) {
+      await page.locator('#settings-language').selectOption(language);
+      for (const width of [1440, 1280, 1100, 820, 540, 390, 320]) {
+        await page.setViewportSize({ width, height: 740 });
+        const layout = await page.evaluate(() => {
+          const bounds = element => {
+            const { left, right, width } = element.getBoundingClientRect();
+            return { left, right, width };
+          };
+          return {
+            choices: [...document.querySelectorAll('#general > select, #services > select, #anki > input, #services > input')].map(element => ({
+              ...bounds(element),
+              kind: ['settings-language', 'translation-provider'].includes(element.id) ? 'short' : 'long'
+            })),
+            fields: [...document.querySelectorAll('.appearance-editor .field:not(.toggle) > .field-control')].map(element => ({
+              ...bounds(element),
+              labelRight: element.previousElementSibling.getBoundingClientRect().right,
+              labelBottom: element.previousElementSibling.getBoundingClientRect().bottom,
+              top: element.getBoundingClientRect().top,
+              kind: element.querySelector('input[type=range]') ? 'range' : element.querySelector('input[type=text]:not(.color-hex), #appearance-secondaryLanguage') ? 'long' : 'short',
+              hexFits: !element.querySelector('.color-hex') || element.querySelector('.color-hex').clientWidth >= 60,
+              rangeFits: !element.querySelector('[type=range]') || element.querySelector('[type=range]').getBoundingClientRect().width >= 160
+            })),
+            dictionary: bounds(document.querySelector('#dictionary-type')),
+            overflow: document.documentElement.scrollWidth > innerWidth
+          };
+        });
+        assert.equal(layout.overflow, false, `${language}: no overflow at ${width}px`);
+        for (const control of [...layout.choices, ...layout.fields]) {
+          const [min, max] = control.kind === 'long' ? [240, 280] : control.kind === 'range' ? [240, 240] : [140, 140];
+          assert.ok(control.width >= min && control.width <= max, `${language}: ${control.kind} control width at ${width}px (${control.width}px)`);
+          assert.ok(control.left >= 0 && control.right <= width, `${language}: control stays within ${width}px viewport`);
+        }
+        for (const field of layout.fields) {
+          const peer = layout.fields.find(other => other.kind === field.kind);
+          assert.ok(Math.abs(field.left - peer.left) < 1 && Math.abs(field.right - layout.fields[0].right) < 1, `${language}: same-size controls align and all right edges match at ${width}px`);
+          assert.ok(field.labelRight <= field.left || field.labelBottom <= field.top, `${language}: label does not overlap control at ${width}px`);
+          assert.ok(field.hexFits && field.rangeFits, `${language}: HEX and range remain usable at ${width}px`);
+        }
+        assert.ok(layout.dictionary.width >= 240 && layout.dictionary.width <= 280, 'long dictionary choices have more room');
+        assert.ok(layout.dictionary.left >= 0 && layout.dictionary.right <= width, 'dictionary choice fits the viewport');
+      }
+    }
+    await page.locator('#appearance-color').fill('#123abc');
+    await page.waitForFunction(() => saved.subtitleAppearance?.color === '#123abc');
+    await page.reload();
+    await page.locator('#appearance-color').waitFor();
+    assert.equal(await page.locator('#appearance-color').inputValue(), '#123abc', 'compact HEX control remains editable and persists');
+  } finally { await browser.close(); }
+});
+
+test('long settings values and pointer/keyboard slider edits persist after reload', async () => {
+  const { browser, page } = await launch();
+  try {
+    await page.getByLabel('Subtitle Size value', { exact: true }).waitFor();
+    await page.setViewportSize({ width: 320, height: 740 });
+    const values = {
+      'API URL': 'https://translation.example.test/openai-compatible/v1/chat/completions',
+      'API key': 'thk_long_credential_used_only_by_the_local_test',
+      'Model IDs': 'provider/long-model-name;another-provider/backup-model',
+      'Deck': 'Languages::English::Sentences from long-running series',
+      'Note type': 'Sentence mining with pictures and captured video audio'
+    };
+    for (const [label, value] of Object.entries(values)) await page.getByLabel(label, { exact: true }).fill(value);
+    await page.getByLabel('Configuration name', { exact: true }).fill('Translation profile with a long descriptive name');
+    await page.getByRole('button', { name: 'Save new configuration', exact: true }).click();
+    await page.locator('#status').filter({ hasText: 'Configuration saved.' }).waitFor();
+    await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+    await page.locator('#status').filter({ hasText: 'Settings saved.' }).waitFor();
+    const font = '"Noto Sans Display", "DejaVu Sans", sans-serif';
+    await page.locator('#appearance-fontFamily').fill(font);
+    await page.waitForFunction(font => saved.subtitleAppearance?.fontFamily === font, font);
+    const slider = page.locator('#appearance-size');
+    const bounds = await slider.boundingBox();
+    await slider.click({ position: { x: bounds.width * .75, y: bounds.height / 2 } });
+    const pointedValue = Number(await slider.inputValue());
+    assert.ok(pointedValue > 50, 'pointer uses the full enlarged track');
+    await slider.press('ArrowLeft');
+    const size = pointedValue - 1;
+    assert.equal(Number(await slider.inputValue()), size, 'keyboard still adjusts by one step');
+    await page.waitForFunction(size => saved.subtitleAppearance?.size === size, size);
+    await page.reload();
+    await page.locator('#appearance-size').waitFor();
+    for (const [label, value] of Object.entries(values)) assert.equal(await page.getByLabel(label, { exact: true }).inputValue(), value);
+    assert.match(await page.locator('#service-profile option:checked').textContent(), /Translation profile with a long descriptive name/);
+    assert.equal(await page.locator('#appearance-fontFamily').inputValue(), font);
+    assert.equal(Number(await page.locator('#appearance-size').inputValue()), size);
+  } finally { await browser.close(); }
+});
+
 test('settings navigation stays reachable in narrow windows without horizontal overflow', async () => {
   const { browser, page } = await launch();
   try {
@@ -411,5 +507,44 @@ test('settings navigation stays reachable in narrow windows without horizontal o
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await nav.getByRole('link', { name: 'General', exact: true }).click();
     assert.ok((await page.getByLabel('Extension language').boundingBox()).y < 740);
+  } finally { await browser.close(); }
+});
+
+
+test('Check services uses unsaved API fields, waits for the stream and reports availability and errors', async () => {
+  const { browser, page } = await launch();
+  try {
+    await page.getByLabel('Provider', { exact: true }).selectOption('tokenharbor');
+    await page.getByLabel('API key').fill('thk_unsaved');
+    await page.getByLabel('Model IDs').fill('qwen3.7-max');
+    await page.evaluate(() => {
+      window.browser.runtime.sendMessage = message => {
+        window.messages.push(message);
+        return new Promise(resolve => { window.finishCheck = resolve; });
+      };
+    });
+    const button = page.getByRole('button', { name: 'Check services', exact: true });
+    await button.click();
+    await page.waitForFunction(() => !!window.finishCheck);
+    assert.equal(await button.isDisabled(), true);
+    assert.equal(await page.locator('#status').textContent(), 'Checking connection…');
+    assert.deepEqual(await page.evaluate(() => messages.at(-1)), { action: 'status', checkTranslation: true, translationSettings: { translationUrl: 'https://tokenharbor.ai/v1', openRouterKey: 'thk_unsaved', openRouterModel: 'qwen3.7-max' } });
+    assert.equal(await page.evaluate(() => saved.enghelperSettings.openRouterKey), 'old-key');
+    await page.evaluate(() => finishCheck({ ok: true, result: { export: true, dictionary: { count: 2 }, translationConfigured: true, translationAvailable: true } }));
+    await page.locator('#status').filter({ hasText: 'translation: available.' }).waitFor();
+    assert.equal(await button.isEnabled(), true);
+    assert.equal(await page.locator('#status').getAttribute('data-severity'), 'info');
+    await button.click();
+    await page.waitForFunction(() => messages.length === 2);
+    await page.evaluate(() => finishCheck({ ok: true, result: { export: true, dictionary: { count: 2 }, translationConfigured: true, translationAvailable: false, warning: 'Translation API: quota exceeded' } }));
+    await page.locator('#status').filter({ hasText: 'translation: unavailable. Warning: Translation API: quota exceeded' }).waitFor();
+    assert.equal(await button.isEnabled(), true);
+    assert.equal(await page.locator('#status').getAttribute('data-severity'), 'warning');
+    await page.getByLabel('Extension language').selectOption('ru');
+    await page.getByRole('button', { name: 'Проверить сервисы', exact: true }).click();
+    await page.waitForFunction(() => messages.length === 3);
+    await page.evaluate(() => finishCheck({ ok: true, result: { export: true, dictionary: { count: 2 }, translationConfigured: true, translationAvailable: true } }));
+    await page.locator('#status').filter({ hasText: 'перевод: доступен.' }).waitFor();
+    assert.doesNotMatch(await page.locator('#status').textContent(), /thk_unsaved/);
   } finally { await browser.close(); }
 });

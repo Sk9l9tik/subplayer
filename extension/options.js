@@ -73,7 +73,7 @@
     "The key is stored locally in your browser profile without encryption. Only pressing ↻ sends the selected word, sentence and recent translations to this API; normal lookup uses dictionaries and Yandex.": "Ключ хранится в профиле браузера без шифрования. Только нажатие ↻ отправляет выбранное слово, предложение и предыдущие переводы в этот API; обычный поиск использует словари и Яндекс.",
     "Model IDs": "Идентификаторы моделей", "Enter model IDs": "Введите идентификаторы моделей",
     "Separate fallback model IDs with semicolons (;). OpenRouter IDs look like provider/model; TokenHarbor IDs are plain names.": "Разделяйте идентификаторы резервных моделей точкой с запятой (;). В OpenRouter они выглядят как провайдер/модель; в TokenHarbor — просто имена.",
-    "Connection status": "Состояние подключений", "Check AnkiConnect availability, local dictionary status, and translation settings.": "Проверить AnkiConnect, состояние локального словаря и настройки перевода.",
+    "Connection status": "Состояние подключений", "Check AnkiConnect, local dictionaries, and the current translation API fields with a streaming sample request. The API request may incur charges.": "Проверить AnkiConnect, локальные словари и текущие поля API перевода тестовым потоковым запросом. Запрос API может быть платным.",
     "Check services": "Проверить сервисы", "Save settings": "Сохранить настройки", "Settings sections": "Разделы настроек",
     "Language saved.": "Язык сохранён.", "Settings saved.": "Настройки сохранены.",
     "Installed dictionaries are disabled.": "Установленные словари отключены.",
@@ -294,14 +294,15 @@
     button.disabled = true;
     report("Checking connection…");
     try {
-      const response = await browser.runtime.sendMessage({ action: "status" });
+      const translationSettings = Object.fromEntries(apiFields.map(key => [key, fields[key].value.trim()]));
+      const response = await browser.runtime.sendMessage({ action: "status", checkTranslation: true, translationSettings });
       if (!response || !response.ok) throw new Error(response && response.error || "EngHelper connection failed.");
       const result = response.result || {};
       const anki = result.export ? "available" : "unavailable";
       const dictionaryCount = Number.isFinite(result.dictionary && result.dictionary.count) ? result.dictionary.count : 0;
-      const translation = result.translationConfigured ? "configured" : "not configured";
+      const translation = !result.translationConfigured ? "not configured" : result.translationAvailable === true ? "available" : result.translationAvailable === false ? "unavailable" : "configured";
       const details = `${t("AnkiConnect")}: ${t(anki)}; ${t("dictionary")}: ${countEntries(dictionaryCount)}; ${t("translation")}: ${t(translation)}.`;
-      report([details, result.warning ? `${t("Warning")}: ${translatedError(result.warning)}` : ""].filter(Boolean).join(" "), result.warning || !result.export || !dictionaryCount || !result.translationConfigured ? "warning" : "info");
+      report([details, result.warning ? `${t("Warning")}: ${translatedError(result.warning)}` : ""].filter(Boolean).join(" "), result.warning || !result.export || !dictionaryCount || !result.translationConfigured || result.translationAvailable === false ? "warning" : "info");
     } catch (error) { report(error.message || "EngHelper connection failed.", "error"); }
     finally { button.disabled = false; }
   });

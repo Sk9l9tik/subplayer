@@ -3,21 +3,22 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function setup(lookup = async () => ({ definition: 'test' }), exportNote = async () => ({ exported: true })) {
+function setup(lookup = async () => ({ definition: 'test' }), exportNote = async () => ({ exported: true }), settings = {}) {
   let listener, onChanged;
   const browser = {
     runtime: { id: 'subplayer@enghelper.local', onMessage: { addListener(fn) { listener = fn; } }, onConnect: { addListener() {} } },
-    storage: { local: { get: async () => ({ enghelperSettings: {} }) }, onChanged: { addListener(fn) { onChanged = fn; } } },
+    storage: { local: { get: async () => ({ enghelperSettings: settings }) }, onChanged: { addListener(fn) { onChanged = fn; } } },
     commands: { onCommand: { addListener() {} } }
   };
   const SubplayerDictionary = { lookup: async () => null, status: async () => ({ name: 'dict', count: 2 }) };
-  const SubplayerLookup = { settings: value => value, lookup, retranslate: lookup, localResult: (_message, entry) => entry };
+  const SubplayerLookup = { settings: value => ({ ...value, openRouterModels: (value.openRouterModel || '').split(';').filter(Boolean) }), lookup, retranslate: lookup, retranslateStream: lookup, localResult: (_message, entry) => entry };
   const SubplayerAnki = { exportNote, status: async () => ({ available: true, version: 6 }) };
   vm.runInNewContext(fs.readFileSync('extension/background.js', 'utf8'), { browser, TextEncoder, SubplayerDictionary, SubplayerLookup, SubplayerAnki });
   const send = (message, sender = { id: browser.runtime.id }) => listener(message, sender);
   send.changed = changes => onChanged(changes, 'local');
   send.anki = SubplayerAnki;
   send.dictionary = SubplayerDictionary;
+  send.translation = SubplayerLookup;
   return send;
 }
 
@@ -125,10 +126,69 @@ test('status reports dictionary/translation separately from Anki without leaking
   const result = (await send({ action: 'status' })).result;
   assert.equal(result.export, true);
   assert.equal(result.dictionary.count, 2);
-  assert.equal(result.translationConfigured, true);
+  assert.equal(result.translationConfigured, false);
+  assert.equal(result.translationAvailable, null);
   assert.equal(result.ankiKey, undefined);
   send.anki.status = async () => { throw new Error('AnkiConnect unavailable'); };
   const unavailable = (await send({ action: 'status' })).result;
   assert.equal(unavailable.export, false);
   assert.match(unavailable.warning, /unavailable/);
+});
+
+
+test('service check streams a fixed sample with current API fields and preserves other service status', async () => {
+  const saved = { openRouterKey: 'saved-key', openRouterModel: 'saved-model', ankiKey: 'anki-secret' };
+  const send = setup(undefined, undefined, saved);
+  const requests = [];
+  const context = vm.createContext({ AbortController, TextDecoder, setTimeout, clearTimeout, fetch: async (url, options) => {
+    requests.push({ url, options, body: JSON.parse(options.body) });
+    const source = 'data: ' + JSON.stringify({ choices: [{ delta: { content: JSON.stringify({ sentenceTranslation: 'Скажи привет.', alignedSentence: 'привет' }) } }] }) + '\n\ndata: [DONE]\n\n';
+    return new Response(source, { headers: { 'Content-Type': 'text/event-stream' } });
+  } });
+  vm.runInContext(fs.readFileSync('extension/lookup.js', 'utf8'), context);
+  Object.assign(send.translation, context.SubplayerLookup);
+  const status = (await send({ action: 'status' })).result;
+  assert.equal(status.translationConfigured, true);
+  assert.equal(status.translationAvailable, null);
+  assert.equal(requests.length, 0, 'ordinary status never sends an API request');
+  const translationSettings = { translationUrl: 'https://tokenharbor.ai/v1', openRouterKey: 'thk_current', openRouterModel: 'qwen3.7-max' };
+  const response = await send({ action: 'status', checkTranslation: true, translationSettings });
+  assert.equal(response.ok, true);
+  assert.equal(response.result.translationAvailable, true);
+  assert.equal(response.result.export, true);
+  assert.equal(response.result.dictionary.count, 2);
+  assert.equal(response.result.warning, '');
+  assert.equal(requests.length, 1);
+  const { url, options, body } = requests[0];
+  assert.equal(url, 'https://tokenharbor.ai/v1/chat/completions');
+  assert.equal(options.headers.Authorization, 'Bearer thk_current');
+  assert.equal(body.model, 'qwen3.7-max');
+  assert.equal(body.stream, true);
+  assert.equal(body.reasoning.enabled, false);
+  assert.equal('max_tokens' in body, false);
+  assert.equal(JSON.parse(body.messages[1].content).sentence, 'Say hello.');
+  assert.equal(saved.openRouterKey, 'saved-key', 'checking unsaved fields does not save them');
+  assert.equal(JSON.stringify(response).includes('thk_current'), false);
+});
+
+test('service checks skip unconfigured APIs and retain independent Anki and streaming failures', async () => {
+  let calls = 0;
+  const send = setup();
+  send.translation.retranslateStream = async () => { calls++; throw new Error('quota exceeded'); };
+  for (const translationSettings of [{}, { openRouterKey: 'key' }, { openRouterModel: 'model' }]) {
+    const { result } = await send({ action: 'status', checkTranslation: true, translationSettings });
+    assert.equal(result.translationConfigured, false);
+    assert.equal(result.translationAvailable, null);
+  }
+  assert.equal(calls, 0);
+  send.anki.status = async () => { throw new Error('Anki unavailable'); };
+  const { result } = await send({ action: 'status', checkTranslation: true, translationSettings: { openRouterKey: 'key', openRouterModel: 'model' } });
+  assert.equal(calls, 1);
+  assert.equal(result.export, false);
+  assert.equal(result.translationConfigured, true);
+  assert.equal(result.translationAvailable, false);
+  assert.equal(result.dictionary.count, 2);
+  assert.match(result.warning, /Anki unavailable; Translation API: quota exceeded/);
+  assert.equal((await send({ action: 'status', checkTranslation: 'yes' })).ok, false);
+  assert.equal((await send({ action: 'status', translationSettings: [] })).ok, false);
 });

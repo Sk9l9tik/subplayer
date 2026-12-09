@@ -86,6 +86,16 @@
     openColorField = null;
   }
 
+  function positionColorPicker() {
+    if (!openColorField) return;
+    const { row, swatch, palette } = openColorField;
+    const box = swatch.getBoundingClientRect();
+    const center = box.left + box.width / 2 - row.getBoundingClientRect().left - row.clientLeft;
+    const left = Math.max(0, Math.min(center - 24, row.clientWidth - palette.offsetWidth));
+    palette.style.left = left + "px";
+    palette.style.setProperty("--picker-arrow-left", center - left - palette.clientLeft - 6 + "px");
+  }
+
   function report(message, params = [], level = "info") {
     status.textContent = [t(message), ...params].join("");
     status.dataset.severity = level;
@@ -215,7 +225,7 @@
         closeColorPicker();
         if (!wasOpen) {
           openColorField = field; palette.hidden = false; swatch.setAttribute("aria-expanded", "true");
-          palette.scrollIntoView({ block: "nearest" });
+          positionColorPicker(); palette.scrollIntoView({ block: "nearest" });
         }
       });
       wrap.prepend(swatch); row.append(palette);
@@ -369,9 +379,12 @@
       event.target.removeAttribute("aria-invalid");
     }
   });
-  document.addEventListener("pointerdown", event => {
-    if (openColorField && !openColorField.row.contains(event.target)) closeColorPicker();
-  });
+  function dismissColorPicker(event) {
+    if (openColorField && !openColorField.swatch.contains(event.target) && !openColorField.palette.contains(event.target)) closeColorPicker();
+  }
+  document.addEventListener("pointerdown", dismissColorPicker, true);
+  document.addEventListener("focusin", dismissColorPicker);
+  window.addEventListener("resize", positionColorPicker);
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || !openColorField) return;
     event.preventDefault(); event.stopPropagation();

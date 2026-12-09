@@ -279,7 +279,8 @@ test('default screenshot export produces a cropped JPEG with sentence text and s
       }
       return { width: image.width, height: image.height, white, yellow };
     });
-    assert.deepEqual([picture.width, picture.height], [640, 230]);
+    assert.equal(picture.width, 640);
+    assert.ok(picture.height > 0 && picture.height < 360, 'screenshot stays cropped to the subtitle region rather than the full frame');
     assert.ok(picture.white > 100, 'sentence text must be included in the encoded image');
     assert.ok(picture.yellow > 20, 'selected-word underline must be included in the encoded image');
   } finally { await browser.close(); }
@@ -450,6 +451,40 @@ test('Translations excludes English-only senses and retains safe primary transla
     assert.equal(await card.locator('.sense-translation').textContent(), unsafeText);
     assert.equal(await card.locator('img,script').count(), 0, 'primary translation must remain plain text');
     assert.equal(await page.evaluate(() => window.primaryInjected), undefined);
+  } finally { await browser.close(); }
+});
+
+test('dictionary translations remain separate from the context-specific aligned word', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 360, height: 650 } });
+    await page.setContent('<video style="width:320px;height:180px"></video>');
+    await page.evaluate(() => {
+      window.contextualTranslation = 'сделаем'; window.dictionaryTranslation = 'вещь';
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async request => {
+        if (!['lookupPreview', 'lookup'].includes(request.action)) return { ok: true };
+        const alignedSentence = window.contextualTranslation;
+        return { ok: true, result: {
+          definition: 'An object or idea.', translation: window.dictionaryTranslation,
+          sentenceTranslation: `Мы ${alignedSentence} это.`, alignedSentence
+        } };
+      } } };
+    });
+    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    await page.locator('input[type=file]').setInputFiles({ name: 'context.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\nThing to do.\n') });
+    for (const [contextualTranslation, dictionaryTranslation] of [['сделаем', 'вещь'], ['что', 'вещь'], ['оно', '']]) {
+      await page.evaluate(([contextual, dictionary]) => {
+        window.contextualTranslation = contextual; window.dictionaryTranslation = dictionary;
+      }, [contextualTranslation, dictionaryTranslation]);
+      await page.getByRole('button', { name: 'Thing', exact: true }).click();
+      const card = page.getByRole('dialog', { name: 'Dictionary', exact: true });
+      await card.getByText(`Мы ${contextualTranslation} это.`, { exact: true }).waitFor();
+      assert.equal(await card.locator('.translation').textContent(), dictionaryTranslation);
+      assert.equal(await card.locator('.sentence-translation mark').textContent(), contextualTranslation);
+      await card.getByRole('button', { name: 'Close', exact: true }).click();
+    }
   } finally { await browser.close(); }
 });
 

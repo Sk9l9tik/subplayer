@@ -17,7 +17,11 @@ browser.storage.onChanged.addListener((changes, area) => {
 
 function validate(message) {
   if (bytes(JSON.stringify(message)) > 2 * 1024 * 1024) throw new Error("Request is too large.");
-  if (message.action === "status") return;
+  if (message.action === "status") {
+    if (message.checkTranslation !== undefined && typeof message.checkTranslation !== "boolean") throw new Error("Invalid translation check.");
+    if (message.translationSettings !== undefined && (!message.translationSettings || typeof message.translationSettings !== "object" || Array.isArray(message.translationSettings))) throw new Error("Invalid translation settings.");
+    return;
+  }
   const limits = { word: 256, sentence: 8192, definition: 32768, translation: 32768, sentenceTranslation: 32768, source: 2048, url: 8192, videoAudio: 650 * 1024, picture: 700 * 1024 };
   for (const [field, limit] of Object.entries(limits)) {
     if (message[field] !== undefined && (typeof message[field] !== "string" || bytes(message[field]) > limit)) throw new Error(`Invalid or oversized field: ${field}`);
@@ -45,9 +49,21 @@ async function dispatch(message) {
     let available = false, warning = "";
     try { available = (await SubplayerAnki.status(config)).available === true; }
     catch (error) { warning = error.message; }
+    const translationConfig = message.checkTranslation && message.translationSettings !== undefined ? SubplayerLookup.settings(message.translationSettings) : config;
+    const translationConfigured = !!(translationConfig.openRouterKey && translationConfig.openRouterModels.length);
+    let translationAvailable = null;
+    if (message.checkTranslation && translationConfigured) {
+      try {
+        await SubplayerLookup.retranslateStream({ word: "hello", sentence: "Say hello." }, null, translationConfig, () => {});
+        translationAvailable = true;
+      } catch (error) {
+        translationAvailable = false;
+        warning = [warning, "Translation API: " + String(error.message || error).slice(0, 1000)].filter(Boolean).join("; ");
+      }
+    }
     return {
       lookup: true, export: available, dictionariesAvailable: dictionary.count > 0, dictionary,
-      translationConfigured: true,
+      translationConfigured, translationAvailable,
       exportAudioFields: ["ExpressionAudio", "SentenceAudio"], warning
     };
   }

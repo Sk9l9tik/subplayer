@@ -101,35 +101,53 @@
     const reader = response.body && response.body.getReader();
     if (!reader) throw new Error("streaming unsupported");
     const decoder = new TextDecoder();
-    let buffer = "", content = "", done = false;
-    for (; ;) {
-      const { value, done: streamDone } = await reader.read();
-      if (streamDone) break;
-      buffer += decoder.decode(value, { stream: true });
-      let index;
-      while ((index = buffer.indexOf("\n")) >= 0) {
-        const line = buffer.slice(0, index).trim();
-        buffer = buffer.slice(index + 1);
-        if (!line.startsWith("data:")) continue;
-        const data = line.slice(5).trim();
-        if (data === "[DONE]") { done = true; break; }
-        try {
-          const delta = JSON.parse(data).choices?.[0]?.delta?.content;
-          if (typeof delta === "string" && delta) {
-            content += delta;
-            if (content.length > 65536) throw new Error("response too large");
-            onPartial({ content });
-          }
-        } catch (error) {
-          if (error instanceof SyntaxError) continue;
-          throw error;
+    let buffer = "", content = "", done = false, received = 0;
+    const processLine = line => {
+      line = line.trim();
+      if (!line.startsWith("data:")) return;
+      const data = line.slice(5).trim();
+      if (data === "[DONE]") { done = true; return; }
+      try {
+        const payload = JSON.parse(data);
+        if (payload.error) throw new Error(String(payload.error.message || payload.error).slice(0, 300));
+        const delta = payload.choices?.[0]?.delta?.content;
+        if (typeof delta === "string" && delta) {
+          content += delta;
+          if (content.length > 65536) throw new Error("response too large");
+          onPartial({ content });
         }
+      } catch (error) {
+        if (error instanceof SyntaxError) return;
+        throw error;
       }
-      if (done) break;
+    };
+    try {
+      for (; ;) {
+        const { value, done: streamDone } = await reader.read();
+        if (streamDone) break;
+        received += value.byteLength;
+        if (received > 1024 * 1024) throw new Error("response too large");
+        buffer += decoder.decode(value, { stream: true });
+        let index;
+        while ((index = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, index);
+          buffer = buffer.slice(index + 1);
+          processLine(line);
+          if (done) break;
+        }
+        if (done) break;
+      }
+      if (!done) {
+        buffer += decoder.decode();
+        if (buffer) processLine(buffer);
+      }
+      const answer = usableAnswer(content, requested);
+      if (!answer) throw new Error("invalid or incomplete answer");
+      return answer;
+    } finally {
+      await reader.cancel?.().catch(() => {});
+      reader.releaseLock?.();
     }
-    const answer = usableAnswer(content, requested);
-    if (!answer) throw new Error("invalid or incomplete answer");
-    return answer;
   }
 
   async function llmRequest(message, config, needed, onPartial) {
@@ -212,7 +230,6 @@
     if (yandex) {
       result.sentenceTranslation = yandex.sentenceTranslation;
       result.alignedSentence = yandex.translation;
-      if (!result.translation && yandex.translation) result.translation = yandex.translation;
     }
 
     result.warning = warnings.join("; ");
