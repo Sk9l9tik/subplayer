@@ -22,7 +22,7 @@ function validate(message) {
     if (message.translationSettings !== undefined && (!message.translationSettings || typeof message.translationSettings !== "object" || Array.isArray(message.translationSettings))) throw new Error("Invalid translation settings.");
     return;
   }
-  const limits = { word: 256, sentence: 8192, definition: 32768, translation: 32768, sentenceTranslation: 32768, source: 2048, url: 8192, videoAudio: 650 * 1024, picture: 700 * 1024 };
+  const limits = { word: 256, surface: 256, sentence: 8192, definition: 32768, translation: 32768, sentenceTranslation: 32768, source: 2048, url: 8192, videoAudio: 650 * 1024, picture: 700 * 1024 };
   for (const [field, limit] of Object.entries(limits)) {
     if (message[field] !== undefined && (typeof message[field] !== "string" || bytes(message[field]) > limit)) throw new Error(`Invalid or oversized field: ${field}`);
   }
@@ -79,7 +79,7 @@ browser.runtime.onMessage.addListener((message, sender) => {
   if (sender.id !== browser.runtime.id || !message || !ACTIONS.has(message.action)) return undefined;
   try { validate(message); }
   catch (error) { return Promise.resolve({ ok: false, error: error.message }); }
-  const key = message.action === "lookup" ? JSON.stringify([message.word, message.sentence]) : null;
+  const key = message.action === "lookup" ? JSON.stringify([message.word, message.sentence, message.surface]) : null;
   const cached = key && lookups.get(key);
   if (cached && Date.now() - cached.time < 300000) return Promise.resolve(cached.response);
   if (pending >= 4) return Promise.resolve({ ok: false, error: "EngHelper is busy. Try again shortly." });

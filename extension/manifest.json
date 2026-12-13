@@ -25,6 +25,7 @@
     "run_at": "document_idle"
   }],
   "commands": {
+    "_execute_browser_action": { "suggested_key": { "default": "Alt+Shift+M" } },
     "toggle-subtitles": {
       "suggested_key": { "default": "Alt+Shift+S" },
       "description": "Toggle Subplayer subtitles"

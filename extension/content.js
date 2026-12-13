@@ -11,6 +11,7 @@
   let activeState = null;
   let appearance = SubplayerAppearance.normalize(null);
   const phrasalVerbs = new Map(Object.entries({
+    'stick out': ['stick', 'sticks', 'stuck', 'sticking'],
     'break down': ['break', 'broke', 'broken', 'breaking', 'breaks'], 'bring up': ['bring', 'brought', 'bringing', 'brings'],
     'call off': ['call', 'called', 'calling', 'calls'], 'carry on': ['carry', 'carried', 'carrying', 'carries'],
     'come back': ['come', 'came', 'coming', 'comes'], 'come in': ['come', 'came', 'coming', 'comes'], 'come out': ['come', 'came', 'coming', 'comes'],
@@ -795,7 +796,11 @@
     state.video.pause();
     states.forEach(other => { if (other !== state) closeDialog(other); });
     const generation = ++state.lookupGeneration;
-    const context = Object.freeze({ word: String(word).slice(0, MAX_TEXT), sentence: String(sentence).slice(0, MAX_TEXT), phrase: !!phrase });
+    const tidy = text => text.replace(/[ \t]*\r?\n\s*/g, (gap, index) =>
+      /[.!?…]$/.test(text.slice(0, index)) || /^[-–—]/.test(text.slice(index + gap.length)) ? '\n' : ' ');
+    const offset = tidy(sentence.slice(0, Number(selectedWords[0]?.dataset.offset || 0))).length;
+    highlight = tidy(highlight);
+    const context = Object.freeze({ word: String(word).slice(0, MAX_TEXT), sentence: tidy(String(sentence)).slice(0, MAX_TEXT), phrase: !!phrase });
     const menu = document.createElement('section'); menu.className = 'menu'; menu.setAttribute('aria-label', 'Dictionary');
     const title = document.createElement('h2'); title.textContent = 'Dictionary';
     const hero = document.createElement('div'); hero.className = 'hero';
@@ -809,7 +814,7 @@
     const components = document.createElement('div'); components.className = 'components';
     const translation = document.createElement('div'); translation.className = 'translation';
     const contextLine = document.createElement('div'); contextLine.className = 'context';
-    const at = context.sentence.toLowerCase().indexOf(highlight.toLowerCase(), Number(selectedWords[0]?.dataset.offset || 0));
+    const at = context.sentence.toLowerCase().indexOf(highlight.toLowerCase(), offset);
     if (at >= 0) {
       const mark = document.createElement('mark'); mark.textContent = context.sentence.slice(at, at + highlight.length);
       contextLine.append(document.createTextNode(context.sentence.slice(0, at)), mark, document.createTextNode(context.sentence.slice(at + highlight.length)));
@@ -823,11 +828,11 @@
     mountDialog(state, menu);
     close.addEventListener('click', () => closeDialog(state));
     const preview = send({ action: 'lookupPreview', word: context.word, sentence: context.sentence });
-    let lookup = send({ action: 'lookup', word: context.word, sentence: context.sentence });
+    let lookup = send({ action: 'lookup', word: context.word, sentence: context.sentence, ...(highlight !== context.word ? { surface: highlight } : {}) });
     let lookupComplete = false;
     const previousTranslations = [];
     function showSentence(result) {
-      sentenceTranslation.textContent = String(result.sentenceTranslation || '').slice(0, MAX_TEXT);
+      sentenceTranslation.textContent = tidy(String(result.sentenceTranslation || '').slice(0, MAX_TEXT));
       const aligned = String(result.alignedSentence || result.translation || '').slice(0, MAX_TEXT);
       const escaped = aligned.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const match = aligned && new RegExp('(^|[^\\p{L}\\p{N}])(' + escaped + ')(?=$|[^\\p{L}\\p{N}])', 'iu').exec(sentenceTranslation.textContent);
@@ -905,6 +910,13 @@
         badges.append(badge);
       }
       definition.textContent = String(result.definition || result.glosses?.[0] || '').slice(0, MAX_TEXT);
+      for (const [field, node] of [['definition', definition], ['translation', translation]]) {
+        const source = result.modelFields?.includes(field) ? 'Model' : field === 'translation' && result.translationSource;
+        if (!source) continue;
+        const label = document.createElement('span');
+        label.className = 'badge'; label.textContent = source;
+        node.before(label);
+      }
       example.textContent = String(result.example || '').slice(0, MAX_TEXT);
       const synonymList = Array.isArray(result.synonyms) ? result.synonyms.filter(Boolean) : [];
       if (synonymList.length) {
@@ -1208,7 +1220,9 @@
   if (document.fonts) document.fonts.addEventListener('loadingdone', () => {
     states.forEach(state => { SubplayerAppearance.apply(state.caption, appearance); applySecondaryAppearance(state); position(state); });
   });
+  let subtitleArrows = false;
   if (typeof browser !== 'undefined' && browser.storage) {
+    let arrowsChanged = false;
     const siteKey = 'subtitleAppearanceSites';
     let globalRevision = 0;
     let siteRevision = 0;
@@ -1231,6 +1245,10 @@
     };
     browser.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
+      if (changes.arrowMode) {
+        arrowsChanged = true;
+        subtitleArrows = changes.arrowMode.newValue === 'subtitles';
+      }
       if (changes.subtitleAppearance) {
         globalRevision++;
         globalAppearance = changes.subtitleAppearance.newValue;
@@ -1241,7 +1259,8 @@
       }
       if (changes.subtitleAppearance || changes[siteKey]) applyAppearance();
     });
-    browser.storage.local.get(['subtitleAppearance', siteKey]).then(saved => {
+    browser.storage.local.get(['subtitleAppearance', siteKey, 'arrowMode']).then(saved => {
+      if (!arrowsChanged) subtitleArrows = saved.arrowMode === 'subtitles';
       if (globalRevision === 0) globalAppearance = saved.subtitleAppearance;
       if (siteRevision === 0) siteAppearances = saved[siteKey] || {};
       applyAppearance();
@@ -1259,11 +1278,33 @@
     return Promise.resolve({ ok: true });
   });
   window.addEventListener('keydown', event => {
+    if (subtitleArrows && enabled && ['ArrowLeft', 'ArrowRight'].includes(event.key) &&
+        !event.defaultPrevented && !event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey) {
+      const state = preferredState();
+      if (!state?.visible || state.dialog || event.composedPath().some(node => node instanceof Element &&
+          (node.isContentEditable || node.matches('input,textarea,select,[role=slider],[role=textbox]')))) return;
+      const cues = state.imported ? state.cues : state.captionSource.getSelectedCues();
+      if (!cues?.length) return;
+      const delay = state.imported ? state.offset : 0;
+      const now = state.video.currentTime;
+      const forward = event.key === 'ArrowRight';
+      let target = null;
+      for (const cue of cues) {
+        const time = Math.max(0, cue.start + delay);
+        if (time >= state.video.duration) continue;
+        if (forward && time > now + 0.01) { target = time; break; }
+        if (!forward && time < now - 0.01 && cue.end + delay <= now) target = time;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (target !== null) state.video.currentTime = target;
+      return;
+    }
     if (event.altKey && event.shiftKey && event.key.toLowerCase() === 'o') {
       const state = preferredState(); if (!state) return;
       event.preventDefault(); settings(state, !state.settingsOpen);
     }
-  });
+  }, true);
   document.addEventListener('pointerdown', event => {
     const path = event.composedPath();
     states.forEach(state => {

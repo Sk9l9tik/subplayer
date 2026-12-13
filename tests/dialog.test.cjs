@@ -604,6 +604,11 @@ test('phrasal verbs use ordered adjacent words, inflections and phrase highlight
     assert.equal(await page.locator('.caption .selected').count(), 1);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('.caption .selected').count(), 0);
+    await load('My head is sticking out\nunder the bumper.');
+    await page.getByRole('button', { name: 'sticking', exact: true }).click();
+    assert.equal(await lastWord(), 'stick out');
+    assert.equal(await page.locator('.context mark').textContent(), 'sticking out');
+    assert.equal(await page.locator('.context').textContent(), 'My head is sticking out under the bumper.');
     await load('They rolled out!');
     await page.getByRole('button', { name: 'rolled', exact: true }).click();
     assert.equal(await lastWord(), 'roll out');
@@ -1060,5 +1065,39 @@ test('audio timeline places sentence starts under the range and zoom preserves t
     assert.equal(await panel.getByLabel('Audio end').inputValue(), end);
     assert.equal(await panel.locator('[name=sentence]').inputValue(), sentence);
     assert.equal(await page.evaluate(() => window.requests.length), requests, 'zoom must not trigger another translation lookup');
+  } finally { await browser.close(); }
+});
+
+test('arrow mode seeks to adjacent cues and respects edit controls and settings changes', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<video style="width:640px;height:360px"></video><input id="edit">');
+    await page.evaluate(() => {
+      window.browser = { storage: {
+        local: { get: async () => ({ arrowMode: 'subtitles' }) },
+        onChanged: { addListener(fn) { window.changeSettings = fn; } }
+      } };
+      Object.defineProperty(document.querySelector('video'), 'currentTime', { writable: true, value: 1 });
+    });
+    for (const path of ['subtitles', 'captions', 'appearance', 'content']) await page.addScriptTag({ path: 'extension/' + path + '.js' });
+    await page.locator('input[type=file]').setInputFiles({ name: 'test.srt', mimeType: 'text/plain',
+      buffer: Buffer.from('1\n00:00:00,000 --> 00:00:02,000\nOne\n\n2\n00:00:04,000 --> 00:00:06,000\nTwo\n') });
+    await page.locator('.word').first().waitFor();
+    const time = () => page.locator('video').evaluate(video => video.currentTime);
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await time(), 4);
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await time(), 0);
+    await page.locator('#edit').press('ArrowRight');
+    assert.equal(await time(), 0);
+    await page.evaluate(() => {
+      document.activeElement.blur();
+      window.changeSettings({ arrowMode: { newValue: 'player' } }, 'local');
+    });
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await time(), 0);
   } finally { await browser.close(); }
 });

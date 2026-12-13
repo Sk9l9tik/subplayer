@@ -57,14 +57,14 @@ test('local dictionary fields remain authoritative while Yandex translates the s
   assert.equal(result.warning, '');
 });
 
-test('Yandex alignment never becomes a dictionary translation when the local entry has none', async () => {
+test('Yandex alignment fills an absent translation', async () => {
   const calls = [];
   const api = setup(async url => {
     calls.push(String(url));
     return yandexReply('Say <b>привет</b>.');
   });
   const result = await api.lookup(message, { definition: 'hello greeting' }, configured(api));
-  assert.equal(result.translation, '');
+  assert.equal(result.translation, 'привет');
   assert.equal(result.alignedSentence, 'привет');
   assert.equal(result.sentenceTranslation, 'Say привет.');
   assert.equal(calls.length, 1);
@@ -204,12 +204,12 @@ test('successful Yandex lookup never starts OpenRouter to fill missing dictionar
   const api = setup(async url => {
     calls.push(String(url));
     assert.match(String(url), /^https:\/\/translate\.yandex\.net\//);
-    return yandexReply('Скажи привет.');
+    return yandexReply(calls.length === 1 ? 'Скажи привет.' : 'привет');
   });
   const result = await api.lookup(message, null, configured(api));
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   assert.equal(result.definition, '');
-  assert.equal(result.translation, '');
+  assert.equal(result.translation, 'привет');
   assert.equal(result.alignedSentence, '');
   assert.equal(result.sentenceTranslation, 'Скажи привет.');
 });
@@ -432,4 +432,22 @@ test('streaming rejects empty, incomplete and oversized responses and cancels th
     assert.equal(cancelled, true);
     assert.equal(released, true);
   }
+});
+
+test('model fills only missing fields and Yandex marks the inflected phrase', async () => {
+  const requests = [];
+  const api = setup(async (url, options) => {
+    if (options.body) {
+      requests.push(JSON.parse(options.body));
+      return routerReply({ translation: 'торчать', definition: 'remote' });
+    }
+    requests.push(new URL(url).searchParams.get('text'));
+    return yandexReply('Он <b>торчит</b>.');
+  });
+  const result = await api.lookup({ word: 'stick out', surface: 'sticking out', sentence: 'It is sticking out.' },
+    { definition: 'local' }, configured(api, { ...config, wordProvider: 'model' }));
+  assert.ok(requests.includes('It is <b>sticking out</b>.'));
+  assert.equal(result.definition, 'local');
+  assert.equal(result.translation, 'торчать');
+  assert.deepEqual([...result.modelFields], ['translation']);
 });

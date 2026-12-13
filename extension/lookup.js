@@ -24,6 +24,7 @@
       if (item !== undefined && (typeof item !== "string" || item.length > limit)) throw new Error(`Invalid setting: ${field}`);
       result[field] = typeof item === "string" ? item.trim() : fallback;
     }
+    result.wordProvider = value?.wordProvider === "model" ? "model" : "yandex";
     if (!result.translationUrl) result.translationUrl = DEFAULT_API_URL;
     if (!isHttpUrl(result.translationUrl)) throw new Error("Invalid translation API URL");
     result.openRouterModels = parseModels(result.openRouterModel);
@@ -44,8 +45,9 @@
   }
 
   function markupSentence(sentence, word) {
-    const escaped = sentence.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
-    const escapedWord = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const escape = text => text.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+    const escaped = escape(sentence);
+    const escapedWord = escape(word).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const match = new RegExp(`(^|[^\\p{L}\\p{N}_])(${escapedWord})(?=$|[^\\p{L}\\p{N}_])`, "iu").exec(escaped);
     if (!match) return escaped;
     const start = match.index + match[1].length;
@@ -218,12 +220,28 @@
     };
   }
 
-  async function lookup(message, entry) {
+  async function lookup(message, entry, config = {}) {
     const result = localResult(message, entry);
     const warnings = [];
-    if (!entry) warnings.push("Word not found in imported dictionary");
+    const missing = ["translation", "definition"].filter(field => !result[field]);
+    const useModel = config.wordProvider === "model" && missing.length && message.sentence?.trim();
+    async function fillMissing() {
+      if (!useModel) return;
+      if (!config.openRouterKey || !config.openRouterModels?.length) {
+        warnings.push("Set an API key and model in extension options");
+        return;
+      }
+      try {
+        const answer = await llmRequest(message, config, missing);
+        for (const field of missing) result[field] = answer[field];
+        result.modelFields = missing;
+      } catch {
+        warnings.push("Model lookup unavailable");
+      }
+    }
+    const model = fillMissing();
 
-    const yandex = await translateYandex(message.sentence || "", message.word).catch(error => {
+    const yandex = await translateYandex(message.sentence || "", message.surface || message.word).catch(error => {
       warnings.push("Yandex sentence translation unavailable: " + (error.name === "AbortError" ? "request timed out" : "request failed"));
       return null;
     });
@@ -232,6 +250,16 @@
       result.alignedSentence = yandex.translation;
     }
 
+    await model;
+    if (!result.translation && yandex) {
+      result.translation = yandex.translation;
+      if (!result.translation) {
+        const standalone = await translateYandex(message.word, message.word).catch(() => null);
+        result.translation = standalone?.sentenceTranslation || "";
+      }
+      if (result.translation) result.translationSource = "Yandex";
+      else warnings.push("Yandex word translation unavailable");
+    }
     result.warning = warnings.join("; ");
     return result;
   }

@@ -135,6 +135,16 @@
           <p class="help"
             data-i18n="Sentence context is sent to Yandex for English–Russian translation, even without a translation API key.">
             Sentence context is sent to Yandex for English–Russian translation, even without a translation API key.</p>
+          <label for="arrow-mode" data-i18n="Left and right arrows">Left and right arrows</label>
+          <select id="arrow-mode" name="arrowMode">
+            <option value="player" data-i18n="Player default">Player default</option>
+            <option value="subtitles" data-i18n="Previous / next subtitle">Previous / next subtitle</option>
+          </select>
+          <label for="word-provider" data-i18n="Missing dictionary fields">Missing dictionary fields</label>
+          <select id="word-provider" name="wordProvider">
+            <option value="yandex">Yandex Translate</option>
+            <option value="model" data-i18n="Model">Model</option>
+          </select>
           <h3 data-i18n="Retranslation API">Retranslation API</h3>
           <label for="service-profile" data-i18n="Saved configuration">Saved configuration</label>
           <select id="service-profile">
@@ -171,9 +181,7 @@
           <label for="openrouter-key" data-i18n="API key">API key</label>
           <input id="openrouter-key" name="openRouterKey" type="password" autocomplete="off" spellcheck="false">
           <p class="help"
-            data-i18n="The key is stored locally in your browser profile without encryption. Only pressing ↻ sends the selected word, sentence and recent translations to this API; normal lookup uses dictionaries and Yandex.">
-            The key is stored locally in your browser profile without encryption. Only pressing ↻ sends the selected
-            word, sentence and recent translations to this API; normal lookup uses dictionaries and Yandex.</p>
+            data-i18n="The key is stored locally without encryption. Model mode sends the word and sentence to this API for missing translations or definitions. ↻ also sends recent translations. Charges may apply.">The key is stored locally without encryption. Model mode sends the word and sentence to this API for missing translations or definitions. ↻ also sends recent translations. Charges may apply.</p>
           <label for="openrouter-model" data-i18n="Model IDs">Model IDs</label>
           <input id="openrouter-model" name="openRouterModel" type="text" autocomplete="off"
             placeholder="Enter model IDs" data-i18n-placeholder="Enter model IDs">

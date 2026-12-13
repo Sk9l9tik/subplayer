@@ -23,7 +23,7 @@
   const SETTINGS_KEY = "enghelperSettings";
   const PROFILES_KEY = "translationProfiles";
   const apiFields = ["translationUrl", "openRouterKey", "openRouterModel"];
-  const defaults = { translationUrl: "https://openrouter.ai/api/v1/chat/completions", openRouterKey: "", openRouterModel: "", ankiDeck: "Mining", ankiModel: "Lapis", ankiKey: "" };
+  const defaults = { wordProvider: "yandex", translationUrl: "https://openrouter.ai/api/v1/chat/completions", openRouterKey: "", openRouterModel: "", ankiDeck: "Mining", ankiModel: "Lapis", ankiKey: "" };
   const form = document.getElementById("settings-form");
   const fields = Object.fromEntries(Array.from(form.elements).filter(element => element.name).map(element => [element.name, element]));
   const settingsFields = document.getElementById("settings-fields");
@@ -70,7 +70,10 @@
     "Enter the chat completions API URL": "Введите URL чат-API перевода",
     "Base URL of the OpenAI-compatible chat API. OpenRouter is the default; for TokenHarbor use https://tokenharbor.ai/v1 with a thk_… key.": "Базовый URL OpenAI-совместимого чат-API. По умолчанию OpenRouter; для TokenHarbor используйте https://tokenharbor.ai/v1 с ключом thk_….",
     "API key": "API-ключ",
-    "The key is stored locally in your browser profile without encryption. Only pressing ↻ sends the selected word, sentence and recent translations to this API; normal lookup uses dictionaries and Yandex.": "Ключ хранится в профиле браузера без шифрования. Только нажатие ↻ отправляет выбранное слово, предложение и предыдущие переводы в этот API; обычный поиск использует словари и Яндекс.",
+    "Left and right arrows": "Стрелки влево и вправо", "Player default": "Как в плеере",
+    "Previous / next subtitle": "Предыдущий / следующий субтитр", "Model": "Модель",
+    "Missing dictionary fields": "Если в словаре не хватает данных",
+    "The key is stored locally without encryption. Model mode sends the word and sentence to this API for missing translations or definitions. ↻ also sends recent translations. Charges may apply.": "Ключ хранится локально без шифрования. В режиме модели слово и предложение отправляются в API, если в словаре нет перевода или определения. Кнопка ↻ также отправляет предыдущие переводы. Возможна плата за запросы.",
     "Model IDs": "Идентификаторы моделей", "Enter model IDs": "Введите идентификаторы моделей",
     "Separate fallback model IDs with semicolons (;). OpenRouter IDs look like provider/model; TokenHarbor IDs are plain names.": "Разделяйте идентификаторы резервных моделей точкой с запятой (;). В OpenRouter они выглядят как провайдер/модель; в TokenHarbor — просто имена.",
     "Connection status": "Состояние подключений", "Check AnkiConnect, local dictionaries, and the current translation API fields with a streaming sample request. The API request may incur charges.": "Проверить AnkiConnect, локальные словари и текущие поля API перевода тестовым потоковым запросом. Запрос API может быть платным.",
@@ -282,7 +285,7 @@
     try {
       const profile = profiles.find(item => item.id === selectedProfile);
       const nextSelected = profile && apiFields.every(key => profile[key] === settings[key]) ? selectedProfile : "";
-      await browser.storage.local.set({ [SETTINGS_KEY]: settings, [PROFILES_KEY]: { profiles, selectedId: nextSelected } });
+      await browser.storage.local.set({ arrowMode: fields.arrowMode.value, [SETTINGS_KEY]: settings, [PROFILES_KEY]: { profiles, selectedId: nextSelected } });
       selectedProfile = nextSelected;
       renderProfiles();
       report("Settings saved.");
@@ -362,7 +365,8 @@
 
   (async () => {
     try {
-      const saved = await browser.storage.local.get([SETTINGS_KEY, PROFILES_KEY]);
+      const saved = await browser.storage.local.get([SETTINGS_KEY, PROFILES_KEY, "arrowMode"]);
+      fields.arrowMode.value = saved.arrowMode || "player";
       const settings = { ...defaults, ...(saved[SETTINGS_KEY] || {}) };
       Object.keys(defaults).forEach(key => { fields[key].value = settings[key] || ""; });
       const stored = saved[PROFILES_KEY];
