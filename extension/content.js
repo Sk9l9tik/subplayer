@@ -39,7 +39,7 @@
     .caption-line{background:var(--subtitle-background,rgba(0,0,0,.8));padding:var(--subtitle-line-padding,0px) 5px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
     .word{display:inline;border:0;border-radius:0;background:none;color:inherit;font:inherit;line-height:inherit;position:relative;isolation:isolate;padding:0;cursor:pointer;pointer-events:auto;overflow-wrap:anywhere}
     .word:focus-visible{outline:none}
-    .word:is(:hover,:focus-visible,.selected)::before{content:"";position:absolute;inset:var(--subtitle-line-padding,0px) 0;background:#aaa32c88;border:1px solid #dbd16b;z-index:-1;pointer-events:none}
+    .word:is(:hover,:focus-visible,.selected)::before{content:"";position:absolute;inset:1px 0;background:#aaa32c88;border:1px solid #dbd16b;z-index:-1;pointer-events:none}
     .bar{position:absolute;left:4px;bottom:4px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;background:#252528;border:1px solid #48484e;border-radius:7px;pointer-events:auto;overflow:auto}
     .button{color:#e9e9ed;background:#39393f;border:1px solid #505057;border-radius:5px;padding:6px 10px;cursor:pointer;font:inherit;white-space:nowrap}
     .button:hover{background:#4b4b54}.button:focus-visible{outline:2px solid #e6cb73;outline-offset:2px}.button:disabled{opacity:.5;cursor:wait}

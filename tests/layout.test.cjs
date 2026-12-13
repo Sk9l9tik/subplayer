@@ -107,8 +107,9 @@ test('subtitle text and selection paint stay inside wrapped backgrounds and sepa
       const highlight = await word.evaluate(el => {
         const frame = getComputedStyle(el, '::before'), box = el.getBoundingClientRect();
         const fragments = [...el.parentElement.getClientRects()];
-        return { top: box.top + parseFloat(frame.top), bottom: box.bottom - parseFloat(frame.bottom), fragments: fragments.map(r => ({ top: r.top, bottom: r.bottom })) };
+        return { insets: [frame.top, frame.bottom], top: box.top + parseFloat(frame.top), bottom: box.bottom - parseFloat(frame.bottom), fragments: fragments.map(r => ({ top: r.top, bottom: r.bottom })) };
       });
+      assert.deepEqual(highlight.insets, ["1px", "1px"]);
       assert.ok(highlight.fragments.some(box => highlight.top >= box.top - 0.1 && highlight.bottom <= box.bottom + 0.1), 'selected, hovered and focused word frame must stay inside its line background');
     }
   } finally { await browser.close(); }
