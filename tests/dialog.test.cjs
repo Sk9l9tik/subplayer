@@ -15,7 +15,7 @@ test('OpenRouter retry replaces only sentence translation, retains alternatives 
       window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage(request) {
         window.requests.push(request);
         if (request.action === 'retranslate') return new Promise(resolve => window.retryResolvers.push(resolve));
-        return Promise.resolve({ ok: true, result: { definition: 'local definition', translation: 'слово',
+        return Promise.resolve({ ok: true, result: { definition: 'local definition', translation: 'слово', translationSource: 'Yandex',
           sentenceTranslation: 'Первый перевод слова.', alignedSentence: 'слова', components: [{ part: 'foundation', meaning: 'a base' }] } });
       } } };
     });
@@ -27,6 +27,8 @@ test('OpenRouter retry replaces only sentence translation, retains alternatives 
     await card.getByText('Первый перевод слова.', { exact: true }).waitFor();
     for (const width of [800, 360]) {
       await page.setViewportSize({ width, height: 650 });
+      const source = card.locator('.section-title .badge', { hasText: 'Yandex' });
+      assert.ok(await source.evaluate(node => node.offsetWidth < node.parentElement.offsetWidth / 2));
       for (const text of ['Первый перевод слова.', 'Длинный перевод контекста, который занимает несколько строк и оставляет кнопку повторного перевода справа в самом низу.']) {
         await card.locator('.sentence-translation').evaluate((node, text) => { node.textContent = text; }, text);
         const layout = await card.evaluate(node => {
@@ -287,6 +289,18 @@ test('default screenshot export produces a cropped JPEG with sentence text and s
 });
 
 
+async function checkTranslationFont(card) {
+  const [context, ...translations] = await card.evaluate(node => {
+    const font = element => {
+      const { fontFamily, fontSize, fontWeight, fontStyle, lineHeight, color } = getComputedStyle(element);
+      return { fontFamily, fontSize, fontWeight, fontStyle, lineHeight, color };
+    };
+    return [node.querySelector('.context'), ...node.querySelectorAll('.translation, .sense-translation')].map(font);
+  });
+  assert.equal(context.fontWeight, '400');
+  for (const translation of translations) assert.deepEqual(translation, context);
+}
+
 test('dictionary card renders available metadata and omits absent optional details', async () => {
   const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
     ? await firefox.launch({ headless: true })
@@ -330,11 +344,10 @@ test('dictionary card renders available metadata and omits absent optional detai
         const translation = node.querySelector('.translation'), example = node.querySelector('.example');
         return { translation: translation.getBoundingClientRect().toJSON(), example: example.getBoundingClientRect().toJSON(),
           mainDefinition: node.querySelector('.definition').getBoundingClientRect().toJSON(),
-          synonyms: node.querySelector('.synonyms').getBoundingClientRect().toJSON(), weight: getComputedStyle(translation).fontWeight,
-          exampleWeight: getComputedStyle(example).fontWeight,
+          synonyms: node.querySelector('.synonyms').getBoundingClientRect().toJSON(),
           overflow: node.scrollWidth > node.clientWidth };
       });
-      assert.ok(Number(layout.weight) > Number(layout.exampleWeight), 'Russian translations stand out from usage examples');
+      await checkTranslationFont(card);
       assert.ok(layout.mainDefinition.bottom <= layout.example.top, 'Simple English usage follows its definition like EngHelper');
       assert.ok(layout.example.bottom <= layout.synonyms.top, 'definition and example precede synonyms and Translations');
       assert.ok(layout.synonyms.bottom <= layout.translation.top);
@@ -435,11 +448,11 @@ test('Translations excludes English-only senses and retains safe primary transla
       const layout = await card.evaluate(node => {
         const primary = node.querySelector('.sense-translation'), example = node.querySelector('.example');
         return { primary: primary.getBoundingClientRect().toJSON(), example: example.getBoundingClientRect().toJSON(),
-          weight: getComputedStyle(primary).fontWeight, exampleWeight: getComputedStyle(example).fontWeight,
+
           overflow: node.scrollWidth > node.clientWidth };
       });
       assert.ok(layout.example.bottom <= layout.primary.top);
-      assert.ok(Number(layout.weight) > Number(layout.exampleWeight));
+      await checkTranslationFont(card);
       assert.equal(layout.overflow, false);
       await card.getByRole('button', { name: 'Close', exact: true }).click();
     }
@@ -584,7 +597,8 @@ test('phrasal verbs use ordered adjacent words, inflections and phrase highlight
       window.requests = [];
       document.querySelector('video').pause = () => {};
       window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async request => {
-        window.requests.push(request); return { ok: true, result: { translation: 'Перевод' } };
+        window.requests.push(request);
+        return { ok: true, result: { translation: 'оказаться', phrasalLemma: request.word === 'wound down' ? 'wind down' : '' } };
       } } };
     });
     for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
@@ -592,6 +606,51 @@ test('phrasal verbs use ordered adjacent words, inflections and phrase highlight
       await page.locator('input[type=file]').setInputFiles({ name: 'phrase.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\n' + text + '\n') });
     };
     const lastWord = () => page.evaluate(() => window.requests.filter(request => request.action === 'lookup').at(-1).word);
+    for (const [text, token, lemma] of [['turned out', 'turned', 'turn out'], ['turned out', 'out', 'turn out'], ['wound down', 'down', 'wind down']]) {
+      await load('It ' + text + ' pretty fun.');
+      await page.getByRole('button', { name: token, exact: true }).click();
+      await page.locator('.component-part').waitFor();
+      assert.equal(await lastWord(), lemma);
+      assert.equal(await page.locator('.caption .selected').count(), 2);
+      assert.equal(await page.locator('.context mark').textContent(), text);
+      assert.equal(await page.locator('.components-title').textContent(), 'Phrasal verb');
+      assert.equal(await page.locator('.component-part').textContent(), lemma);
+      assert.equal(await page.locator('.component-meaning').textContent(), 'оказаться');
+      await checkTranslationFont(page.locator('.menu'));
+      await page.keyboard.press('Escape');
+    }
+    await page.evaluate(() => {
+      const original = browser.runtime.sendMessage;
+      browser.runtime.sendMessage = async request => {
+        if (request.action === 'explainPhrase') {
+          window.requests.push(request);
+          return { ok: true, result: {
+            verbMeaning: 'закончиться', particleRole: 'Запоминайте сочетание целиком.', phraseMeaning: 'в итоге оказаться',
+            contrast: 'Важен результат.', verbExample: 'The meeting ended. — Встреча закончилась.',
+            phraseExample: 'We ended up staying. — Мы в итоге остались.', patterns: 'end up doing — в итоге сделать'
+          } };
+        }
+        const response = await original(request);
+        Object.assign(response.result, { componentMode: window.mode, phraseModelReady: true, components: [{ part: 'stay', meaning: 'остаться' }] });
+        return response;
+      };
+    });
+    for (const mode of ['all', 'words', 'phrases', 'off']) {
+      await page.evaluate(value => { window.mode = value; window.requests = []; }, mode);
+      await load('We ended up staying.');
+      await page.getByRole('button', { name: 'ended', exact: true }).click();
+      const enabled = ['all', 'phrases'].includes(mode);
+      if (enabled) {
+        await page.locator('.phrase-notes summary').click();
+        assert.deepEqual(await page.locator('.component-part').allTextContents(), ['end', 'up', 'end up']);
+        assert.match(await page.locator('.phrase-notes').innerText(), /The meeting ended.*[\s\S]*We ended up staying.*[\s\S]*end up doing/);
+      } else assert.equal(await page.locator('.component').count(), 0);
+      assert.equal(await page.evaluate(() => requests.filter(r => r.action === 'explainPhrase').length), Number(enabled));
+      await page.getByRole('button', { name: 'staying.', exact: true }).click();
+      assert.equal(await page.locator('.component').count(), Number(['all', 'words'].includes(mode)));
+      await page.keyboard.press('Escape');
+    }
+    await page.evaluate(() => { window.mode = undefined; });
     await load('Autobots, roll out!');
     await page.getByRole('button', { name: 'roll', exact: true }).click();
     assert.equal(await lastWord(), 'roll out');

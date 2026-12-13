@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Subplayer · EngHelper",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Clickable video subtitles and contextual EngHelper lookup with Anki export.",
   "browser_specific_settings": {
     "gecko": {
@@ -26,6 +26,10 @@
   }],
   "commands": {
     "_execute_browser_action": { "suggested_key": { "default": "Alt+Shift+M" } },
+    "open-menu": {
+      "suggested_key": { "default": "Alt+M" },
+      "description": "Open Subplayer menu"
+    },
     "toggle-subtitles": {
       "suggested_key": { "default": "Alt+Shift+S" },
       "description": "Toggle Subplayer subtitles"

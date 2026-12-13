@@ -140,6 +140,14 @@
             <option value="player" data-i18n="Player default">Player default</option>
             <option value="subtitles" data-i18n="Previous / next subtitle">Previous / next subtitle</option>
           </select>
+          <label for="component-mode" data-i18n="Components">Components</label>
+          <select id="component-mode" name="componentMode">
+            <option value="all" data-i18n="Word parts and phrasal verbs">Word parts and phrasal verbs</option>
+            <option value="words" data-i18n="Word parts only">Word parts only</option>
+            <option value="phrases" data-i18n="Phrasal verbs only">Phrasal verbs only</option>
+            <option value="off" data-i18n="Hide all">Hide all</option>
+          </select>
+          <p class="help" data-i18n="When phrasal verbs are enabled, a configured model receives the phrase and sentence for analysis even with Yandex Translate. Charges may apply.">When phrasal verbs are enabled, a configured model receives the phrase and sentence for analysis even with Yandex Translate. Charges may apply.</p>
           <label for="word-provider" data-i18n="Missing dictionary fields">Missing dictionary fields</label>
           <select id="word-provider" name="wordProvider">
             <option value="yandex">Yandex Translate</option>

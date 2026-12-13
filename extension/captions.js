@@ -364,7 +364,15 @@
       const player = binding.player;
       if (!player) return '';
       let nodes = collect('.ytp-caption-segment', player);
-      if (nodes.length) return nodes.map(serializeText).join(' ').slice(0, MAX_TEXT);
+      if (nodes.length) {
+        let previousLine = null;
+        return nodes.map(node => {
+          const line = node.closest('.caption-visual-line');
+          const separator = line && previousLine && line !== previousLine ? '\n' : ' ';
+          previousLine = line;
+          return separator + serializeText(node);
+        }).join('').trim().slice(0, MAX_TEXT);
+      }
       if (secondaryLanguage === 'auto') {
         const rows = collect('.player-subs .sub-line', player, true).map(function(node) {
           const classLanguage = Array.from(node.classList).map(function(name) { return /^sub-([a-z]{2,3})$/i.exec(name); }).filter(Boolean)[0];

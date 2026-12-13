@@ -91,7 +91,7 @@ test('subtitle text and selection paint stay inside wrapped backgrounds and sepa
       for (const [index, row] of rows.entries()) {
         assert.ok(row.fragments.length >= 2, 'fixture must include wrapped lines in each language');
         const value = index ? settings.secondaryAppearance || {} : settings;
-        const paintInset = (value.outlineWidth || 0) + ((value.shadowWidth ?? 1) > 0 ? (value.shadowWidth ?? 1) + 2 : 0);
+        const paintInset = Math.max(3, (value.outlineWidth || 0) + ((value.shadowWidth ?? 1) > 0 ? (value.shadowWidth ?? 1) + 2 : 0));
         for (const word of row.words) {
           const fragment = row.fragments.find(box => word.top >= box.top - 0.1 && word.bottom <= box.bottom + 0.1);
           assert.ok(fragment, 'text must fit in one background fragment');
@@ -105,10 +105,9 @@ test('subtitle text and selection paint stay inside wrapped backgrounds and sepa
       await word.focus();
       await word.evaluate(el => el.classList.add('selected'));
       const highlight = await word.evaluate(el => {
-        const style = getComputedStyle(el), box = el.getBoundingClientRect();
-        const outside = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
+        const frame = getComputedStyle(el, '::before'), box = el.getBoundingClientRect();
         const fragments = [...el.parentElement.getClientRects()];
-        return { top: box.top - outside, bottom: box.bottom + outside, fragments: fragments.map(r => ({ top: r.top, bottom: r.bottom })) };
+        return { top: box.top + parseFloat(frame.top), bottom: box.bottom - parseFloat(frame.bottom), fragments: fragments.map(r => ({ top: r.top, bottom: r.bottom })) };
       });
       assert.ok(highlight.fragments.some(box => highlight.top >= box.top - 0.1 && highlight.bottom <= box.bottom + 0.1), 'selected, hovered and focused word frame must stay inside its line background');
     }
@@ -121,6 +120,7 @@ test('native controls reserve bottom space but unrelated player controls do not'
     const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
     await page.setContent('<div class="video-js"><video controls style="width:640px;height:360px"></video></div><div class="video-js"><div class="vjs-control-bar" style="position:fixed;bottom:0;height:300px;width:100%"></div></div>');
     await inject(page);
+    await page.evaluate(() => window.storageChanged({ subtitleAppearance: { newValue: { bottomOffset: 24 } } }, 'local'));
     const caption = page.locator('.caption');
     assert.ok(await caption.evaluate(el => parseFloat(el.style.bottom)) >= 48, 'native player controls need a safe reserved area');
     await page.locator('video').evaluate(el => { el.controls = false; });
@@ -225,5 +225,64 @@ test('YouTube hover lookup does not chase fading player controls or repeatedly p
     }
     assert.equal(await page.evaluate(() => window.pauseCalls), 1);
     assert.equal(await page.evaluate(() => window.lookups), 1);
+  } finally { await browser.close(); }
+});
+
+test('growing captions fill a second line below the first and roll up only on line three', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<div class="html5-video-player"><video style="width:700px;height:420px"></video><div class="ytp-caption-window-container"></div></div>');
+    for (const path of ['subtitles', 'captions', 'appearance', 'content']) await page.addScriptTag({ path: 'extension/' + path + '.js' });
+    await page.evaluate(() => {
+      const animate = Element.prototype.animate;
+      window.rolls = [];
+      Element.prototype.animate = function(frames, options) {
+        const animation = animate.call(this, frames, options);
+        window.rolls.push(animation);
+        return animation;
+      };
+    });
+    const setLines = async lines => {
+      await page.locator('.ytp-caption-window-container').evaluate((container, lines) => {
+        container.replaceChildren(...lines.map(text => {
+          const line = document.createElement('span'), segment = document.createElement('span');
+          line.className = 'caption-visual-line';
+          segment.className = 'ytp-caption-segment';
+          segment.textContent = text;
+          line.append(segment);
+          return line;
+        }));
+      }, lines);
+      await page.waitForFunction(({ node, text }) => node.firstElementChild?.textContent === text,
+        { node: await page.locator('.caption').elementHandle(), text: lines.join('\n') }, { timeout: 3000 });
+    };
+    const finishRoll = () => page.evaluate(async () => {
+      const animations = window.rolls.splice(0);
+      await Promise.all(animations.map(animation => animation.finished));
+      return animations.length;
+    });
+    const top = async word => (await page.getByRole('button', { name: word, exact: true }).boundingBox()).y;
+    await setLines(['First']);
+    const upper = await top('First');
+    await setLines(['First', 'Second']);
+    assert.equal(await finishRoll(), 0);
+    const lower = await top('Second');
+    assert.ok(lower > upper);
+    assert.equal(await top('First'), upper);
+    await setLines(['First', 'Second', 'Third']);
+    assert.equal(await finishRoll(), 1);
+    assert.equal(await top('Second'), upper);
+    assert.equal(await top('Third'), lower);
+    await setLines(['Second', 'Third']);
+    assert.equal(await top('Second'), upper);
+    await setLines(['Third']);
+    assert.equal(await finishRoll(), 2);
+    assert.equal(await top('Third'), upper);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await setLines(['Third', 'Fourth']);
+    await setLines(['Fourth', 'Fifth']);
+    assert.equal(await finishRoll(), 0);
+    assert.equal(await top('Fourth'), upper);
   } finally { await browser.close(); }
 });

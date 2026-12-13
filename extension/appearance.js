@@ -15,8 +15,8 @@
     blur: false,
     alignment: 'bottom',
     textAlignment: 'center',
-    bottomOffset: 24,
-    topOffset: 75,
+    bottomOffset: 95,
+    topOffset: 0,
     leftOffset: 0,
     rightOffset: 0,
     width: 94,
@@ -145,7 +145,7 @@
     style.fontStyle = value.italic ? 'italic' : 'normal';
     const fontHeight = Math.ceil(measureFontHeight(value));
     const paintPadding = value.outlineWidth + (value.shadowWidth > 0 ? value.shadowWidth + 2 : 0);
-    const linePadding = Math.ceil(Math.max((value.size * value.lineHeight - fontHeight) / 2, paintPadding));
+    const linePadding = Math.ceil(Math.max(3, (value.size * value.lineHeight - fontHeight) / 2, paintPadding));
     style.lineHeight = (fontHeight + linePadding * 2) + 'px';
     style.setProperty('--subtitle-line-padding', linePadding + 'px');
     style.textAlign = value.textAlignment;
@@ -167,7 +167,7 @@
     style.fontStyle = value.italic ? 'italic' : 'normal';
     const fontHeight = Math.ceil(measureFontHeight(value));
     const paintPadding = value.outlineWidth + (value.shadowWidth > 0 ? value.shadowWidth + 2 : 0);
-    const linePadding = Math.ceil(Math.max((value.size * value.lineHeight - fontHeight) / 2, paintPadding));
+    const linePadding = Math.ceil(Math.max(3, (value.size * value.lineHeight - fontHeight) / 2, paintPadding));
     style.lineHeight = (fontHeight + linePadding * 2) + 'px';
     style.setProperty('--subtitle-line-padding', linePadding + 'px');
     style.textAlign = value.textAlignment;

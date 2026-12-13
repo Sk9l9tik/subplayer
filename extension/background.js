@@ -1,6 +1,6 @@
 "use strict";
 
-const ACTIONS = new Set(["lookup", "lookupPreview", "retranslate", "export", "status"]);
+const ACTIONS = new Set(["lookup", "lookupPreview", "explainPhrase", "retranslate", "export", "status"]);
 let pending = 0;
 let generation = 0;
 const lookups = new Map();
@@ -44,6 +44,7 @@ async function dictionaryEntry(word, sentence) {
 async function dispatch(message) {
   const stored = await browser.storage.local.get("enghelperSettings");
   const config = SubplayerLookup.settings(stored.enghelperSettings);
+  if (message.action === "explainPhrase") return SubplayerLookup.explainPhrase(message, config);
   if (message.action === "status") {
     const dictionary = await SubplayerDictionary.status();
     let available = false, warning = "";
@@ -68,7 +69,7 @@ async function dispatch(message) {
     };
   }
   const entry = await dictionaryEntry(message.word, message.sentence || "");
-  if (message.action === "lookupPreview") return SubplayerLookup.localResult(message, entry);
+  if (message.action === "lookupPreview") return SubplayerLookup.localResult(message, entry, config);
   if (message.action === "retranslate") return SubplayerLookup.retranslate(message, entry, config);
   return message.action === "lookup"
     ? SubplayerLookup.lookup(message, entry, config)
@@ -79,7 +80,7 @@ browser.runtime.onMessage.addListener((message, sender) => {
   if (sender.id !== browser.runtime.id || !message || !ACTIONS.has(message.action)) return undefined;
   try { validate(message); }
   catch (error) { return Promise.resolve({ ok: false, error: error.message }); }
-  const key = message.action === "lookup" ? JSON.stringify([message.word, message.sentence, message.surface]) : null;
+  const key = ["lookup", "explainPhrase"].includes(message.action) ? JSON.stringify([message.action, message.word, message.sentence, message.surface]) : null;
   const cached = key && lookups.get(key);
   if (cached && Date.now() - cached.time < 300000) return Promise.resolve(cached.response);
   if (pending >= 4) return Promise.resolve({ ok: false, error: "EngHelper is busy. Try again shortly." });
@@ -136,6 +137,7 @@ function toggle(tab) {
   }
 }
 browser.commands.onCommand.addListener(command => {
+  if (command === "open-menu") return browser.browserAction.openPopup();
   if (command === "toggle-subtitles") {
     browser.tabs.query({ active: true, currentWindow: true }).then(tabs => toggle(tabs[0]));
   }

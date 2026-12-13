@@ -242,7 +242,9 @@
     };
     const preferred = posPreference(prev);
     if (rows.length) {
-      let row = pick(rows, preferred);
+      const phraseVerb = word.includes(" ") && rows.find(candidate => candidate[1] === "verb");
+      if (phraseVerb) info.phrasalLemma = phraseVerb[2] || word;
+      let row = phraseVerb || pick(rows, preferred);
       if (row) {
         if (row[2]) {
           info.inflection = shortInflection(row[3], prev);

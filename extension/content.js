@@ -10,7 +10,10 @@
   let enabled = true;
   let activeState = null;
   let appearance = SubplayerAppearance.normalize(null);
+  const particles = new Set('about across after ahead along around aside away back by down forward in into off on out over through together under up'.split(' '));
   const phrasalVerbs = new Map(Object.entries({
+    'turn out': ['turn', 'turned', 'turning', 'turns'],
+    'end up': ['end', 'ends', 'ended', 'ending'], 'eat up': ['eat', 'eats', 'ate', 'eaten', 'eating'],
     'stick out': ['stick', 'sticks', 'stuck', 'sticking'],
     'break down': ['break', 'broke', 'broken', 'breaking', 'breaks'], 'bring up': ['bring', 'brought', 'bringing', 'brings'],
     'call off': ['call', 'called', 'calling', 'calls'], 'carry on': ['carry', 'carried', 'carrying', 'carries'],
@@ -31,9 +34,12 @@
     .caption{position:absolute;min-width:0;overflow:hidden;text-align:center;line-height:1;color:white;pointer-events:none;overflow-wrap:anywhere;filter:blur(var(--subtitle-blur,0px))}
     .caption:hover{filter:none}
     .caption-row{white-space:pre-line}
+    .caption-row:first-child{min-height:2lh}
+    .caption-row.rolling{max-height:2lh;overflow:hidden}
     .caption-line{background:var(--subtitle-background,rgba(0,0,0,.8));padding:var(--subtitle-line-padding,0px) 5px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
-    .word{display:inline;border:0;border-radius:0;background:none;color:inherit;font:inherit;line-height:normal;padding:0;cursor:pointer;pointer-events:auto;overflow-wrap:anywhere}
-    .word:hover,.word:focus-visible,.word.selected{background:#aaa32c88;outline:1px solid #dbd16b;outline-offset:-1px}
+    .word{display:inline;border:0;border-radius:0;background:none;color:inherit;font:inherit;line-height:inherit;position:relative;isolation:isolate;padding:0;cursor:pointer;pointer-events:auto;overflow-wrap:anywhere}
+    .word:focus-visible{outline:none}
+    .word:is(:hover,:focus-visible,.selected)::before{content:"";position:absolute;inset:var(--subtitle-line-padding,0px) 0;background:#aaa32c88;border:1px solid #dbd16b;z-index:-1;pointer-events:none}
     .bar{position:absolute;left:4px;bottom:4px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;background:#252528;border:1px solid #48484e;border-radius:7px;pointer-events:auto;overflow:auto}
     .button{color:#e9e9ed;background:#39393f;border:1px solid #505057;border-radius:5px;padding:6px 10px;cursor:pointer;font:inherit;white-space:nowrap}
     .button:hover{background:#4b4b54}.button:focus-visible{outline:2px solid #e6cb73;outline-offset:2px}.button:disabled{opacity:.5;cursor:wait}
@@ -46,11 +52,15 @@
     .hero{display:flex;align-items:center;gap:8px}.term{font-size:22px;font-weight:600;line-height:1.2;flex:0 1 auto;color:#fff;overflow-wrap:anywhere;min-width:0}.hero .anki{margin-left:auto;flex:none}
     .menu .button{font-size:12px;padding:2px 8px;border-radius:4px}.menu .hero .button:not(.close){background:#34343c;border-color:#4a4a54}.close{font-size:18px!important;background:transparent;border:0;color:#b8b8c1;padding:2px 5px!important}
     .badges{display:flex;align-items:center;gap:4px;flex-wrap:wrap;color:#8a8a93;font-size:12px}.badge{height:16px;line-height:14px;padding:0 4px;background:#2e2e35;border:1px solid #3a3a42;border-radius:3px;color:#c8c8d0}.level{background:#9333ea;border-color:transparent;color:#fff;font-weight:600}.level[data-level=A]{background:#3f9d5a}.level[data-level=B]{background:#3b78c4}.ipa{color:#8a8a93;font-size:14px}.example{color:#b4b4be;font-size:14px}.synonyms{color:#8a8a93;font-size:14px}.synonyms span{font-style:italic}
+    .phrase-notes{font-size:14px;line-height:1.45;white-space:pre-line;overflow-wrap:anywhere}
+    .phrase-notes summary{cursor:pointer;color:#cfe3ff}.phrase-notes p{margin:5px 0}.phrase-notes p:last-child{color:#c8c8d0}
     .components{padding-top:4px;min-width:0}.components-title{font-size:12px;color:#8a8a93}.components-list{display:flex;flex-direction:column;gap:4px;min-width:0}.component{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-width:0;background:#2a2a30;border:1px solid #34343c;border-radius:6px;padding:4px 10px}.component-part{flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;color:#cfe3ff;font-size:19px;white-space:nowrap;overflow-wrap:normal;word-break:normal}.component-meaning{flex:1 1 160px;min-width:0;color:#c8c8d0;font-size:14px;overflow-wrap:break-word}
     .sentence-translation-row{display:flex;align-items:flex-end;gap:8px;min-width:0}.sentence-translation-row .sentence-translation{flex:1;min-width:0}.sentence-translation-row .button{flex:none;margin-left:auto}
     .section-title{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:400;color:#8a8a93;margin:4px 0 0}.section-title:after{content:'';height:1px;background:#44444c;flex:1}
-    .definition,.translation,.context,.sentence-translation{white-space:pre-wrap}.definition{font-size:16px;color:#e6e6e6}.translation{color:#c8c8d0;font-weight:600}.sense+.sense{margin-top:6px}.sense-pos{color:#8a8a93;font-size:13px;font-weight:400}.sentence-translation{color:#b8b8c0}.menu :is(.badges,.definition,.example,.synonyms,.components,.sentence-translation):empty{display:none}
-    mark{color:#e5c100;background:transparent;font-weight:600}
+    .definition,.translation,.context,.sentence-translation{white-space:pre-wrap}.definition{font-size:16px;color:#e6e6e6}
+    .menu :is(.context,.translation,.sense,.sense-translation){font:400 15px/1.45 system-ui,sans-serif;color:#e6e6e6}
+    .sense+.sense{margin-top:6px}.sense-pos{color:#8a8a93;font-size:13px;font-weight:400}.sentence-translation{color:#b8b8c0}.menu :is(.badges,.definition,.example,.synonyms,.components,.sentence-translation):empty{display:none}
+    mark{color:#e5c100;background:transparent;font-weight:inherit}
     .message{color:#bcbcca;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}.message:empty{display:none}.menu .message{margin-top:10px}
     .panel{width:min(480px,calc(100vw - 24px));max-height:calc(100vh - 24px);padding:15px;display:grid;grid-template-columns:minmax(0,1fr);gap:5px 0}.panel h2{grid-column:1/-1;font-size:18px;font-weight:500;margin:0 0 4px;color:#fff}
     .panel label{display:block;min-width:0;margin:0;color:#bcbcc4;font-size:12px}.panel input,.panel textarea{display:block;box-sizing:border-box;width:100%;margin-top:4px;padding:7px 9px;background:#36363c;border:1px solid #505058;border-radius:4px;color:#f1f1f4;font:14px/1.4 system-ui,sans-serif}.panel textarea{height:48px;min-height:40px;resize:vertical}.panel input:focus,.panel textarea:focus{outline:1px solid #e46ba1;border-color:#e46ba1}.panel input[type=checkbox]{display:inline;width:auto;margin:0 5px 0 0}.panel [data-field=translation] textarea{height:30px;min-height:30px}.panel [data-field=sentence]{grid-column:1/-1}.panel .picture-option{align-self:center}.panel .audio-clip,.panel>.message,.panel>.actions{grid-column:1/-1}.panel>.actions{margin-top:0}.panel .audio-clip>.section-title{margin:0}.panel .audio-clip>.audio-range-text{display:none}.panel .audio-actions{margin-top:4px}.panel .audio-actions .button,.panel>.actions .button{padding:4px 9px;font-size:12px}.panel .audio-range-hints{margin-bottom:4px}.panel .audio-note{font-size:11px;color:#aaaab4;margin-top:3px}.panel .audio-note:empty{display:none}
@@ -210,14 +220,48 @@
     const row = state.caption.querySelectorAll('.caption-row')[1];
     if (row) SubplayerAppearance.applySecondary(row, appearance.secondaryAppearance);
   }
+  function animateCaptionRoll(state, previous, growing, shifted) {
+    const row = state.caption.firstElementChild;
+    const distance = parseFloat(getComputedStyle(row).lineHeight);
+    if (!distance || state.video.seeking || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const timing = { duration: 150, easing: 'cubic-bezier(.2,.65,.35,1)' };
+    if (growing) {
+      if (row.scrollTop <= previous.scroll + distance / 2) return;
+      // The outgoing line is still in the growing cue, just above its visible area.
+      const line = row.firstElementChild;
+      line.style.position = 'relative';
+      line.animate([{ top: distance + 'px' }, { top: '0px' }], timing);
+    } else if (shifted) {
+      // Some players replace both lines at once. Keep only the old top line during the slide.
+      const outgoing = previous.row;
+      outgoing.inert = true;
+      outgoing.className = 'outgoing';
+      outgoing.style.cssText = 'position:absolute;inset:0 0 auto;height:1lh;overflow:hidden;white-space:pre-line';
+      state.caption.append(outgoing);
+      outgoing.scrollTop = previous.scroll;
+      const slide = outgoing.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-100%)' }], timing);
+      slide.onfinish = slide.oncancel = () => outgoing.remove();
+      row.animate([{ transform: 'translateY(' + distance + 'px)', clipPath: 'inset(0 0 1lh)' },
+        { transform: 'translateY(0)', clipPath: 'inset(0)' }], timing);
+    }
+  }
   function display(state, text, secondary = '') {
     if (!state.visible || !enabled) return;
     text = String(text).slice(0, MAX_TEXT); secondary = String(secondary).slice(0, MAX_TEXT);
     const key = text + '\u0000' + secondary;
     if (state.captionText === key && !state.caption.classList.contains('hidden')) return;
+    // Only roll a growing cue. A complete static cue may need more than two lines.
+    const growing = state.captionText && text.length > state.sentence.length && text.startsWith(state.sentence);
+    const rolling = !state.imported && (growing || (state.sentence === text && state.caption.firstElementChild?.classList.contains('rolling')));
+    const previousRow = state.captionText && state.caption.firstElementChild;
+    const previous = previousRow && { row: previousRow, scroll: previousRow.scrollTop };
+    const lastBreak = state.sentence.lastIndexOf('\n');
+    const tail = lastBreak >= 0 ? state.sentence.slice(lastBreak + 1).trim() : '';
+    const shifted = tail && text !== state.sentence && (text === tail || text.startsWith(tail + '\n') || text.startsWith(tail + ' '));
     state.captionText = key; state.sentence = text; state.caption.querySelectorAll('.selected').forEach(node => node.classList.remove('selected')); state.caption.replaceChildren();
     [text, secondary].filter(Boolean).forEach((sentence, index) => {
       const row = document.createElement('div'); row.className = 'caption-row'; row.dataset.sentence = sentence;
+      if (index === 0 && rolling) row.classList.add('rolling');
       if (index === 1) SubplayerAppearance.applySecondary(row, appearance.secondaryAppearance);
       const line = document.createElement('span'); line.className = 'caption-line';
       const dialogue = sentence.replace(/([.!?])\s*([-–—])\s+(?=\S)/g, '$1\n$2 ');
@@ -229,13 +273,15 @@
         word.dataset.offset = Math.max(0, offset);
         if (offset >= 0) tokenOffset = offset + token.length;
         const clean = token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}'’-]+$/gu, '');
-        word.addEventListener('click', event => {
+        word.addEventListener('click', async event => {
           event.preventDefault(); event.stopPropagation();
           if (Array.from(states).some(other => other.dialog?.classList.contains('panel'))) return;
+          const click = state.pendingClick = {};
+          const generation = state.lookupGeneration;
           let selected = clean || token;
           let highlight = selected;
           let selectedWords = [word];
-          let isPhrase = false;
+          let isPhrase = false, phrasal = false;
           if (event.shiftKey && state.phraseStart && row.contains(state.phraseStart)) {
             let first = state.phraseStart, last = word;
             if (first.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_PRECEDING) [first, last] = [last, first];
@@ -257,16 +303,23 @@
             const cleanWord = node => node?.textContent?.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}'’-]+$/gu, '').toLocaleLowerCase('en');
             for (const [first, last] of [[previous, word], [word, next]]) {
               if (!first || !last || !/[a-z]$/i.test(first.textContent) || !/^[a-z]/i.test(last.textContent)) continue;
-              const match = Array.from(phrasalVerbs).find(([phrase, forms]) => forms.includes(cleanWord(first)) && phrase.split(' ')[1] === cleanWord(last));
-              if (!match) continue;
-              selected = match[0]; selectedWords = [first, last];
+              const verb = cleanWord(first), particle = cleanWord(last);
+              if (!particles.has(particle)) continue;
+              let lemma = Array.from(phrasalVerbs).find(([phrase, forms]) => forms.includes(verb) && phrase.endsWith(' ' + particle))?.[0];
+              if (!lemma) {
+                const preview = await send({ action: 'lookupPreview', word: verb + ' ' + particle, sentence }).catch(() => null);
+                if (state.pendingClick !== click || state.lookupGeneration !== generation || !word.isConnected) return;
+                lemma = preview?.result?.phrasalLemma;
+              }
+              if (!lemma) continue;
+              selected = lemma; selectedWords = [first, last]; phrasal = true;
               const range = document.createRange(); range.setStartBefore(first); range.setEndAfter(last);
               highlight = range.toString().replace(/^[^a-z]+|[^a-z]+$/gi, '');
               state.phraseStart = null; isPhrase = true;
               break;
             }
           }
-          showWord(state, selected, sentence, isPhrase || event.shiftKey, word, highlight, selectedWords);
+          showWord(state, selected, sentence, isPhrase || event.shiftKey, word, highlight, selectedWords, phrasal);
         });
         word.addEventListener('mouseenter', event => { if (event.shiftKey) showWord(state, clean || token, sentence, false, word); });
         line.append(word);
@@ -275,6 +328,7 @@
     });
     state.phraseStart = null;
     state.caption.classList.remove('hidden'); position(state);
+    if (previous && !state.imported && (growing || shifted)) animateCaptionRoll(state, previous, growing, shifted);
   }
   function clearCaption(state) { state.caption.classList.add('hidden'); state.captionText = ''; }
   function controlInset(state, rect) {
@@ -384,6 +438,12 @@
       state.caption.style.left = px(boundedLeft + free / 2);
       state.caption.style.right = px(boundedRight + free / 2);
       state.caption.style.maxWidth = '';
+    }
+    const primary = state.caption.firstElementChild;
+    if (primary?.classList.contains('rolling')) {
+      // Use actual line positions, including fractional scaling and inline button metrics.
+      const lines = primary.firstElementChild.getClientRects();
+      primary.scrollTop = lines.length > 2 ? (lines[lines.length - 2].top - lines[0].top) / sy : 0;
     }
     state.bar.style.maxWidth = Math.max(0, width - 8) + 'px';
     state.bar.style.maxHeight = Math.max(0, height - 8) + 'px';
@@ -738,7 +798,7 @@
     event.stopPropagation();
     if (event.key === 'Escape') { event.preventDefault(); closeDialog(state); return; }
     if (event.key !== 'Tab') return;
-    const items = Array.from(state.dialog.querySelectorAll('button:not(:disabled),input:not(:disabled),textarea:not(:disabled)'));
+    const items = Array.from(state.dialog.querySelectorAll('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),summary'));
     const first = items[0], last = items[items.length - 1], focused = state.tools.getRootNode().activeElement;
     if (!first) { event.preventDefault(); return; }
     const close = state.dialog.querySelector('.close');
@@ -774,10 +834,16 @@
     const sx = scaleX || 1, sy = scaleY || 1;
     const width = Math.min(dialog.classList.contains('panel') ? 480 : 460, window.innerWidth - 24);
     dialog.style.width = width / sx + 'px';
-    const rect = state.caption.getBoundingClientRect(), bounds = dialog.getBoundingClientRect();
-    const height = bounds.height;
+    const rect = state.caption.getBoundingClientRect();
+    const above = rect.top - 26, below = window.innerHeight - rect.bottom - 26;
+    if (dialog.classList.contains('menu')) {
+      const available = Math.max(above, below);
+      dialog.style.maxHeight = available >= 120 ? Math.min(available, window.innerHeight - 24) / sy + 'px' : '';
+    }
+    const height = dialog.getBoundingClientRect().height;
     let left = rect.left + (rect.width - width) / 2;
     let top = rect.top - height - 14;
+    if (top < 12 && rect.bottom + height + 26 <= window.innerHeight) top = rect.bottom + 14;
     if (dialog.classList.contains('panel')) { left = (window.innerWidth - width) / 2; top = (window.innerHeight - height) / 2; }
     dialog.style.left = (Math.max(12, Math.min(window.innerWidth - width - 12, left)) - portalRect.left) / sx + 'px';
     dialog.style.top = (Math.max(12, Math.min(window.innerHeight - height - 12, top)) - portalRect.top) / sy + 'px';
@@ -785,7 +851,19 @@
   function sectionTitle(text) {
     const title = document.createElement('h3'); title.className = 'section-title'; title.textContent = text; return title;
   }
-  function showWord(state, word, sentence, phrase, anchor, highlight = word, selectedWords = []) {
+  function renderComponents(container, title, parts) {
+    const caption = document.createElement('div'); caption.className = 'components-title'; caption.textContent = title;
+    const list = document.createElement('div'); list.className = 'components-list';
+    for (const part of parts) {
+      const card = document.createElement('div'); card.className = 'component';
+      const name = document.createElement('span'); name.className = 'component-part'; name.textContent = String(part.part).slice(0, MAX_TEXT);
+      const meaning = document.createElement('span'); meaning.className = 'component-meaning'; meaning.textContent = String(part.meaning).slice(0, MAX_TEXT);
+      card.append(name, meaning); list.append(card);
+    }
+    container.replaceChildren(caption, list);
+  }
+
+  function showWord(state, word, sentence, phrase, anchor, highlight = word, selectedWords = [], phrasal = false) {
     if (!word || Array.from(states).some(other => other.dialog?.classList.contains('panel'))) return;
     state.caption.querySelectorAll('.selected').forEach(node => node.classList.remove('selected'));
     selectedWords.forEach(node => node.classList.add('selected'));
@@ -823,7 +901,8 @@
     const retry = button('↻'); retry.title = 'Translate again'; retry.setAttribute('aria-label', retry.title); retry.disabled = true;
     const translationRow = document.createElement('div'); translationRow.className = 'sentence-translation-row'; translationRow.append(sentenceTranslation, retry);
     const message = document.createElement('div'); message.className = 'message'; message.setAttribute('role', 'status'); message.textContent = 'Looking up…';
-    menu.append(title, hero, badges, definition, example, synonyms, components, sectionTitle('Translations'), translation, sectionTitle('Context'), contextLine, translationRow, message);
+    const translationTitle = sectionTitle('Translations');
+    menu.append(title, hero, badges, definition, example, synonyms, components, translationTitle, translation, sectionTitle('Context'), contextLine, translationRow, message);
     state.dialogReturn = anchor || state.shadow.activeElement || document.activeElement;
     mountDialog(state, menu);
     close.addEventListener('click', () => closeDialog(state));
@@ -831,6 +910,41 @@
     let lookup = send({ action: 'lookup', word: context.word, sentence: context.sentence, ...(highlight !== context.word ? { surface: highlight } : {}) });
     let lookupComplete = false;
     const previousTranslations = [];
+    let analysisRequest;
+    function requestAnalysis(result) {
+      if (!phrasal || !result.phraseModelReady || !['all', 'phrases'].includes(result.componentMode)) return;
+      analysisRequest ??= send({ action: 'explainPhrase', word: context.word, surface: highlight, sentence: context.sentence }).catch(() => null);
+      return analysisRequest;
+    }
+    async function explainPhrase(result) {
+      const request = requestAnalysis(result);
+      if (!request) return;
+      const [verb, particle] = context.word.split(' ');
+      const title = components.querySelector('.components-title');
+      title.textContent = 'Phrasal verb · Analyzing…';
+      const response = await request;
+      if (state.disposed || state.dialog !== menu || state.lookupGeneration !== generation) return;
+      const analysis = response?.result;
+      if (!response?.ok) {
+        title.textContent = 'Phrasal verb · Model unavailable';
+      } else if (analysis?.verbMeaning && analysis.particleRole && analysis.phraseMeaning) {
+        renderComponents(components, 'Components · Phrasal verb · Model', [
+          { part: verb, meaning: analysis.verbMeaning },
+          { part: particle, meaning: analysis.particleRole },
+          { part: context.word, meaning: analysis.phraseMeaning }
+        ]);
+        const notes = document.createElement('div'); notes.className = 'phrase-notes';
+        const contrast = document.createElement('p'); contrast.textContent = analysis.contrast;
+        const details = document.createElement('details');
+        const summary = document.createElement('summary'); summary.textContent = 'Примеры и конструкции'; details.append(summary);
+        for (const text of [analysis.verbExample, analysis.phraseExample, analysis.patterns]) {
+          const paragraph = document.createElement('p'); paragraph.textContent = text; details.append(paragraph);
+        }
+        details.addEventListener('toggle', () => { if (state.dialog === menu) layoutDialog(state, menu); });
+        notes.append(contrast, details); components.append(notes);
+      } else title.textContent = 'Phrasal verb';
+      layoutDialog(state, menu);
+    }
     function showSentence(result) {
       sentenceTranslation.textContent = tidy(String(result.sentenceTranslation || '').slice(0, MAX_TEXT));
       const aligned = String(result.alignedSentence || result.translation || '').slice(0, MAX_TEXT);
@@ -879,6 +993,7 @@
     preview.then(response => {
       if (lookupComplete || state.disposed || state.dialog !== menu || state.lookupGeneration !== generation || !response?.ok || !response.result) return;
       const local = response.result;
+      requestAnalysis(local);
       menu.lookupResult = Object.freeze({ ...local });
       definition.textContent = String(local.definition || '').slice(0, MAX_TEXT);
       example.textContent = String(local.example || '').slice(0, MAX_TEXT);
@@ -910,12 +1025,12 @@
         badges.append(badge);
       }
       definition.textContent = String(result.definition || result.glosses?.[0] || '').slice(0, MAX_TEXT);
-      for (const [field, node] of [['definition', definition], ['translation', translation]]) {
+      for (const [field, node] of [['definition', badges], ['translation', translationTitle]]) {
         const source = result.modelFields?.includes(field) ? 'Model' : field === 'translation' && result.translationSource;
         if (!source) continue;
         const label = document.createElement('span');
-        label.className = 'badge'; label.textContent = source;
-        node.before(label);
+        label.className = 'badge'; label.textContent = field === 'definition' ? 'Definition · ' + source : source;
+        node.append(label);
       }
       example.textContent = String(result.example || '').slice(0, MAX_TEXT);
       const synonymList = Array.isArray(result.synonyms) ? result.synonyms.filter(Boolean) : [];
@@ -923,16 +1038,13 @@
         const list = document.createElement('span'); list.textContent = synonymList.map(value => String(value).slice(0, MAX_TEXT)).join(', ');
         synonyms.append('Synonyms: ', list);
       }
-      const parts = Array.isArray(result.components) ? result.components.filter(part => part && part.part && part.meaning) : [];
-      if (parts.length) {
-        const caption = document.createElement('div'); caption.className = 'components-title'; caption.textContent = 'Components'; components.append(caption);
-        const list = document.createElement('div'); list.className = 'components-list'; components.append(list);
-        for (const part of parts) {
-          const card = document.createElement('div'); card.className = 'component';
-          const name = document.createElement('span'); name.className = 'component-part'; name.textContent = String(part.part).slice(0, MAX_TEXT);
-          const meaning = document.createElement('span'); meaning.className = 'component-meaning'; meaning.textContent = String(part.meaning).slice(0, MAX_TEXT);
-          card.append(name, meaning); list.append(card);
-        }
+      const mode = result.componentMode || 'all';
+      if (phrasal && ['all', 'phrases'].includes(mode)) {
+        renderComponents(components, 'Phrasal verb', [{ part: context.word, meaning: result.translation || definition.textContent || highlight }]);
+        explainPhrase(result);
+      } else if (!phrasal && ['all', 'words'].includes(mode) && Array.isArray(result.components)) {
+        const parts = result.components.filter(part => part && part.part && part.meaning);
+        if (parts.length) renderComponents(components, 'Components', parts);
       }
       const senses = Array.isArray(result.senses) ? result.senses.filter(sense => sense && typeof sense === 'object') : [];
       if (senses.length) {

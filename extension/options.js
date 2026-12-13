@@ -23,7 +23,7 @@
   const SETTINGS_KEY = "enghelperSettings";
   const PROFILES_KEY = "translationProfiles";
   const apiFields = ["translationUrl", "openRouterKey", "openRouterModel"];
-  const defaults = { wordProvider: "yandex", translationUrl: "https://openrouter.ai/api/v1/chat/completions", openRouterKey: "", openRouterModel: "", ankiDeck: "Mining", ankiModel: "Lapis", ankiKey: "" };
+  const defaults = { componentMode: "all", wordProvider: "yandex", translationUrl: "https://openrouter.ai/api/v1/chat/completions", openRouterKey: "", openRouterModel: "", ankiDeck: "Mining", ankiModel: "Lapis", ankiKey: "" };
   const form = document.getElementById("settings-form");
   const fields = Object.fromEntries(Array.from(form.elements).filter(element => element.name).map(element => [element.name, element]));
   const settingsFields = document.getElementById("settings-fields");
@@ -72,6 +72,10 @@
     "API key": "API-ключ",
     "Left and right arrows": "Стрелки влево и вправо", "Player default": "Как в плеере",
     "Previous / next subtitle": "Предыдущий / следующий субтитр", "Model": "Модель",
+    "Components": "Разбор слов и фразовых глаголов",
+    "Word parts and phrasal verbs": "Части слов и фразовые глаголы",
+    "Word parts only": "Только части слов", "Phrasal verbs only": "Только фразовые глаголы", "Hide all": "Скрыть всё",
+    "When phrasal verbs are enabled, a configured model receives the phrase and sentence for analysis even with Yandex Translate. Charges may apply.": "Если включён разбор фразовых глаголов и настроена модель, она получает фразу и предложение даже при выборе Яндекс Переводчика. Запрос может быть платным.",
     "Missing dictionary fields": "Если в словаре не хватает данных",
     "The key is stored locally without encryption. Model mode sends the word and sentence to this API for missing translations or definitions. ↻ also sends recent translations. Charges may apply.": "Ключ хранится локально без шифрования. В режиме модели слово и предложение отправляются в API, если в словаре нет перевода или определения. Кнопка ↻ также отправляет предыдущие переводы. Возможна плата за запросы.",
     "Model IDs": "Идентификаторы моделей", "Enter model IDs": "Введите идентификаторы моделей",

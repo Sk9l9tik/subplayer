@@ -197,3 +197,16 @@ test('installer parses quoted CEFR CSV and incrementally decodes JSONL across UT
   const malformed = new Blob(['{"word":']).stream();
   await assert.rejects(async () => { for await (const value of engine.jsonLines(malformed)) assert.fail(value); }, /JSON/);
 });
+
+test('multiword inflections resolve the verb even when an adjective appears first', async () => {
+  const engine = loadEngine();
+  const bundle = await engine.prepare([trackedFile('wiktionary.tsv', [
+    'turn out\tverb\t\t\t\t\t\t\tTo end up.',
+    'turned out\tadjective\t\t\t\t\t\t\tDressed.',
+    'turned out\tverb\tturn out\tsimple past\t\t\t\t\t'
+  ].join('\n'))]);
+  const entry = await engine.lookup(bundle, 'turned out', 'It turned out pretty fun.');
+  assert.equal(entry.phrasalLemma, 'turn out');
+  assert.equal(entry.pos, 'verb');
+  assert.equal(entry.glosses[0], 'To end up.');
+});

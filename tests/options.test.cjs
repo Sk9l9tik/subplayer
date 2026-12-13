@@ -55,6 +55,8 @@ test('options load and save local settings without inventing an OpenRouter model
     assert.match(await privacy.textContent(), /Model mode sends the word and sentence.*↻ also sends recent translations/i);
 
     assert.equal(await page.locator('#word-provider').inputValue(), 'yandex');
+    assert.equal(await page.locator('#component-mode').inputValue(), 'all');
+    await page.locator('#component-mode').selectOption('phrases');
     await page.locator('#word-provider').selectOption('model');
     await page.locator('#arrow-mode').selectOption('subtitles');
     await model.fill('provider/model-choice');
@@ -63,7 +65,7 @@ test('options load and save local settings without inventing an OpenRouter model
     await page.getByRole('status').filter({ hasText: 'Settings saved.' }).waitFor();
     assert.equal(await page.evaluate(() => window.saved.arrowMode), 'subtitles');
     assert.deepEqual(await page.evaluate(() => window.saved.enghelperSettings), {
-      wordProvider: 'model', translationUrl: 'https://openrouter.ai/api/v1/chat/completions', openRouterKey: 'old-key', openRouterModel: 'provider/model-choice', ankiDeck: 'Mining', ankiModel: 'Basic', ankiKey: 'anki-secret'
+      componentMode: 'phrases', wordProvider: 'model', translationUrl: 'https://openrouter.ai/api/v1/chat/completions', openRouterKey: 'old-key', openRouterModel: 'provider/model-choice', ankiDeck: 'Mining', ankiModel: 'Basic', ankiKey: 'anki-secret'
     });
   } finally { await browser.close(); }
 });

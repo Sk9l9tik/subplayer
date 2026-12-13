@@ -57,18 +57,20 @@ test('local dictionary fields remain authoritative while Yandex translates the s
   assert.equal(result.warning, '');
 });
 
-test('Yandex alignment fills an absent translation', async () => {
+test('standalone dictionary form stays separate from the inflected context highlight', async () => {
   const calls = [];
   const api = setup(async url => {
-    calls.push(String(url));
-    return yandexReply('Say <b>привет</b>.');
+    const text = new URL(url).searchParams.get('text');
+    calls.push(text);
+    return yandexReply(text === '<b>acquaintance</b>' ? 'знакомство' : 'Он приказывает своему <b>знакомому</b>.');
   });
-  const result = await api.lookup(message, { definition: 'hello greeting' }, configured(api));
-  assert.equal(result.translation, 'привет');
-  assert.equal(result.alignedSentence, 'привет');
-  assert.equal(result.sentenceTranslation, 'Say привет.');
-  assert.equal(calls.length, 1);
-  assert.match(calls[0], /^https:\/\/translate\.yandex\.net\//);
+  const result = await api.lookup({ word: 'acquaintance', sentence: 'He orders his acquaintance.' },
+    { definition: 'A person one knows.' }, configured(api));
+  assert.equal(result.translation, 'знакомство');
+  assert.equal(result.translationSource, 'Yandex');
+  assert.equal(result.alignedSentence, 'знакомому');
+  assert.equal(result.sentenceTranslation, 'Он приказывает своему знакомому.');
+  assert.equal(calls.length, 2);
 });
 
 test('dictionary translations stay stable while Yandex alignment changes with subtitle context', async () => {
@@ -189,7 +191,7 @@ test('Yandex failure never starts OpenRouter, even with credentials and missing 
       return { ok: false, status: 500, text: async () => '' };
     });
     const result = await api.lookup(message, entry, configured(api));
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, entry ? 1 : 2);
     assert.equal(result.definition, entry?.definition || '');
     assert.equal(result.translation, entry?.translation || '');
     assert.equal(result.sentenceTranslation, '');
@@ -450,4 +452,26 @@ test('model fills only missing fields and Yandex marks the inflected phrase', as
   assert.equal(result.definition, 'local');
   assert.equal(result.translation, 'торчать');
   assert.deepEqual([...result.modelFields], ['translation']);
+});
+
+test('phrasal analysis uses context, retries incomplete explanations and respects component settings', async () => {
+  const phrase = { word: 'end up', surface: 'ended up', sentence: 'We ended up staying until eight.' };
+  const requests = [];
+  const api = setup(async (url, options) => {
+    const request = JSON.parse(options.body);
+    requests.push(request);
+    const fields = JSON.parse(request.messages[1].content).requested;
+    return routerReply(requests.length === 1 ? { verbMeaning: 'закончиться' } : Object.fromEntries(fields.map(field => [field, field])));
+  });
+  for (const settings of [{}, { ...config, componentMode: 'off' }, { ...config, componentMode: 'words' }]) {
+    assert.ok((await api.explainPhrase(phrase, api.settings(settings))).disabled);
+  }
+  assert.equal(requests.length, 0);
+  const answer = await api.explainPhrase(phrase, configured(api));
+  assert.equal(requests.length, 2);
+  assert.equal(answer.particleRole, 'particleRole');
+  const data = JSON.parse(requests[0].messages[1].content);
+  assert.equal(data.surface, 'ended up');
+  assert.equal(data.sentence, phrase.sentence);
+  assert.match(requests[0].messages[0].content, /never force a separate translation/);
 });

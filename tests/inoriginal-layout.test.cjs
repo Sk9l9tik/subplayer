@@ -28,7 +28,7 @@ test('inoriginal replacement captions share the original bottom edge without res
     const stable = await caption.evaluate(el => el.style.bottom);
     assert.equal(stable, '112px');
     await lane.evaluate(el => { const row = document.createElement('div'); row.className = 'sub-line sub-ru'; row.textContent = 'Перевод'; el.append(row); });
-    await page.evaluate(() => window.storageChanged({ subtitleAppearance: { newValue: { secondaryLanguage: 'ru' } } }, 'local'));
+    await page.evaluate(() => window.storageChanged({ subtitleAppearance: { newValue: { secondaryLanguage: 'ru', bottomOffset: 24 } } }, 'local'));
     await page.getByRole('button', { name: 'Перевод', exact: true }).waitFor();
     const primaryBox = await page.locator('.caption-row').first().boundingBox();
     assert.ok(Math.abs(primaryBox.y + primaryBox.height - nativeBox.y - nativeBox.height) <= 1, 'secondary captions must not displace the primary from its native baseline when there is room');
@@ -117,8 +117,8 @@ test('inoriginal center controls and source rows do not lift captions into the m
     assert.equal(await caption.evaluate(el => el.style.bottom), '100px');
     await page.locator('.progress-track').evaluate(el => el.remove());
     await page.locator('.screen-player').evaluate(el => { el.style.height = '880px'; });
-    await page.waitForFunction(() => document.querySelector('video').__subplayerState.caption.style.bottom === '24px');
+    await page.waitForFunction(() => document.querySelector('video').__subplayerState.caption.style.bottom === '95px');
     const box = await caption.boundingBox();
-    assert.ok(box.y > 700, 'unrecognized controls must not push captions to the screen center');
+    assert.ok(box.y > 650, 'unrecognized controls must not push captions to the screen center');
   } finally { await browser.close(); }
 });
