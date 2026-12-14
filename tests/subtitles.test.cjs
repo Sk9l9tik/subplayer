@@ -271,6 +271,65 @@ test('deduplication preserves deliberate repetitions, separate speech and unrela
   ])).map(item => item.text), ['We need help.', 'Please listen.', 'We need support.']);
 });
 
+test('partial-word rolling snapshots do not repeat the cumulative prefix', () => {
+  const windows = [
+    "Today, I'm going to show you how to go from idea to production in five",
+    "Today, I'm going to show you how to go from idea to production in five steps or les",
+    "Today, I'm going to show you how to go from idea to production in five steps or less. Do you nee",
+    "Today, I'm going to show you how to go from idea to production in five steps or less. Do you need to know code?"
+  ];
+  const cues = windows.map((text, index) => ({ start: index, end: index + 1, text, estimated: true }));
+  for (let count = 1; count <= cues.length; count++) {
+    assert.equal(sentences(cues.slice(0, count)).map(item => item.text).join(' '), windows[count - 1]);
+  }
+  assert.deepEqual(cues.map(cue => cue.text), windows);
+  assert.equal(sentences([
+    { start: 0, end: 1, text: 'Toda', estimated: true },
+    { start: 1, end: 2, text: 'Today', estimated: true }
+  ])[0].text, 'Today');
+});
+
+test('sound-only cues never absorb subsequent noises or speech', () => {
+  const cues = [
+    { start: 0, end: 2, text: '[yelping]', estimated: true },
+    { start: 2, end: 4, text: '[yelping]', estimated: true },
+    { start: 4, end: 6, text: 'Then the hero speaks.', estimated: true }
+  ];
+  assert.deepEqual(plain(sentences(cues)), cues);
+  const overlapping = [
+    { start: 0, end: 2, text: 'Mmmm', estimated: true },
+    { start: 1.9, end: 4, text: 'Mmmm', estimated: true },
+    { start: 3.9, end: 6, text: 'Then the hero speaks.', estimated: true }
+  ];
+  assert.deepEqual(plain(sentences(overlapping)), overlapping);
+});
+
+test('lyric cues stay bounded even without sentence punctuation', () => {
+  const cues = ['♪ First lyric ♪', '♪ Second lyric ♪', '♪ First lyric ♪'].map((text, index) => ({ start: index * 2, end: index * 2 + 2, text }));
+  assert.deepEqual(plain(sentences(cues)).map(item => item.text), cues.map(cue => cue.text));
+  const unmarked = Array.from({ length: 20 }, (_, index) => ({ start: index * 2, end: index * 2 + 2, text: index === 19 ? 'last line...' : `line ${index}` }));
+  const result = sentences(unmarked);
+  assert.equal(result.length, 4);
+  assert.ok(result.every(item => item.end - item.start <= 10));
+});
+
+test('giant single cues and estimated overlapping streams have bounded text even before eventual punctuation', () => {
+  const text = Array.from({ length: 180 }, (_, index) => `word${index}`).join(' ');
+  for (const suffix of ['', '.']) {
+    for (const cues of [
+      [{ start: 0, end: 90, text: text + suffix }],
+      Array.from({ length: 9 }, (_, index) => ({ start: index, end: 90, text: text.slice(0, Math.floor(text.length * (index + 1) / 9)), estimated: true }))
+    ]) {
+      const result = sentences(cues);
+      assert.ok(result.length > 1);
+      assert.ok(result.every(item => item.text.length <= 240));
+      assert.ok(result.every(item => item.end > item.start));
+      assert.equal(result.map(item => item.text).join(' '), cues.at(-1).text);
+      for (let index = 1; index < result.length; index++) assert.equal(result[index].start, result[index - 1].end);
+    }
+  }
+});
+
 test('sentence timing is relative to the source cue clock and ignores empty or invalid cues', () => {
   assert.deepEqual(plain(sentences([
     { start: -1, end: 1, text: 'Offset.' }, { start: 1, end: 1, text: 'Zero duration' },

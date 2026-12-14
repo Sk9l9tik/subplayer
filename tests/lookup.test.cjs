@@ -57,6 +57,14 @@ test('local dictionary fields remain authoritative while Yandex translates the s
   assert.equal(result.warning, '');
 });
 
+test('Yandex HTML breaks and spacing preserve words without visible entities or indentation', async () => {
+  const api = setup(async () => yandexReply('  ДИН: Медленнее.<br />  Ты&nbsp; доведёшь меня до <b>  стенокардии </b>.  '));
+  const result = await api.lookup({ word: 'angina', sentence: "DEAN: Slow down.\nYou are giving me angina." },
+    { translation: 'стенокардия' }, configured(api));
+  assert.equal(result.sentenceTranslation, 'ДИН: Медленнее.\nТы доведёшь меня до стенокардии.');
+  assert.equal(result.alignedSentence, 'стенокардии');
+});
+
 test('standalone dictionary form stays separate from the inflected context highlight', async () => {
   const calls = [];
   const api = setup(async url => {

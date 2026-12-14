@@ -52,7 +52,7 @@
     "Subplayer Settings": "Настройки Subplayer",
     "Subtitle appearance, dictionary lookup, translation and Anki export.": "Оформление субтитров, поиск по словарю, перевод и экспорт в Anki.",
     "General": "Общие", "Appearance": "Внешний вид", "Dictionaries": "Словари", "Anki": "Anki", "Services": "Сервисы",
-    "Extension language": "Язык расширения",
+    "Extension language": "Язык расширения", "Guide": "Руководство",
     "Import one JSON or TSV dictionary file. Importing replaces the current local dictionary.": "Импортируйте словарь в формате JSON или TSV. Новый словарь заменит текущий.",
     "Dictionary file": "Файл словаря", "Import dictionary": "Импортировать словарь", "Clear dictionary": "Очистить словарь",
     "Import dictionaries from files. Only the selected type is replaced; other installed dictionaries are kept.": "Импортируйте словари из файлов. Заменяется только выбранный тип; остальные установленные словари сохраняются.",

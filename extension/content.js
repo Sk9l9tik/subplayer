@@ -705,12 +705,17 @@
       try {
         video.pause(); video.playbackRate = 1;
         const selectedStart = Number(inputs[0].value), selectedEnd = Number(inputs[1].value);
-        if (Math.abs(video.currentTime - selectedStart) > .01) await new Promise((resolve, reject) => {
+        const duration = selectedEnd - selectedStart;
+        // Firefox capture can include a decoder preroll and run ahead of the video clock.
+        const firefoxCapture = recording && typeof video.mozCaptureStream === 'function';
+        const captureStart = firefoxCapture && selectedStart > 0 ? selectedStart + Math.min(.01, duration / 10) : selectedStart;
+        if (Math.abs(video.currentTime - captureStart) > .001) await new Promise((resolve, reject) => {
           seekDone = () => { clearTimeout(seekTimeout); resolve(); };
           video.addEventListener('seeked', seekDone, { once: true });
-          seekTimeout = setTimeout(() => reject(new Error('Video seek timed out')), 5000); video.currentTime = selectedStart;
+          seekTimeout = setTimeout(() => reject(new Error('Video seek timed out')), 5000); video.currentTime = captureStart;
         });
         if (disposed || finished) return;
+        let deadline = Infinity;
         if (!recording) await video.play();
         if (disposed || finished) return;
         if (recording) {
@@ -773,11 +778,12 @@
             finally { clip.busy = false; updateButtons(); }
           });
           recorder.start(250);
+          if (firefoxCapture) deadline = performance.now() + duration * 1000 - Math.min(30, duration * 100);
           await video.play();
           if (disposed || finished) return;
         }
         checkEnd = () => {
-          if (video.currentTime >= selectedEnd) stop();
+          if (video.currentTime >= selectedEnd || (performance.now() >= deadline && video.currentTime >= selectedEnd - .08)) stop();
           else if (video.ended || video.paused) stop('Playback stopped before the end; record again');
         };
         video.addEventListener('timeupdate', checkEnd);
@@ -876,9 +882,16 @@
     const generation = ++state.lookupGeneration;
     const tidy = text => text.replace(/[ \t]*\r?\n\s*/g, (gap, index) =>
       /[.!?…]$/.test(text.slice(0, index)) || /^[-–—]/.test(text.slice(index + gap.length)) ? '\n' : ' ');
-    const offset = tidy(sentence.slice(0, Number(selectedWords[0]?.dataset.offset || 0))).length;
+    let offset = tidy(sentence.slice(0, Number(selectedWords[0]?.dataset.offset || 0))).length;
     highlight = tidy(highlight);
-    const context = Object.freeze({ word: String(word).slice(0, MAX_TEXT), sentence: tidy(String(sentence)).slice(0, MAX_TEXT), phrase: !!phrase });
+    let contextSentence = tidy(String(sentence));
+    if (contextSentence.length > 240 && state.audioClip.sentence) {
+      const bounded = tidy(state.audioClip.sentence);
+      const start = contextSentence.indexOf(bounded);
+      offset = Math.max(0, offset - Math.max(0, start));
+      contextSentence = bounded;
+    }
+    const context = Object.freeze({ word: String(word).slice(0, MAX_TEXT), sentence: contextSentence.slice(0, MAX_TEXT), phrase: !!phrase });
     const menu = document.createElement('section'); menu.className = 'menu'; menu.setAttribute('aria-label', 'Dictionary');
     const title = document.createElement('h2'); title.textContent = 'Dictionary';
     const hero = document.createElement('div'); hero.className = 'hero';
@@ -1418,13 +1431,26 @@
     }
   }, true);
   document.addEventListener('pointerdown', event => {
-    const path = event.composedPath();
     states.forEach(state => {
       if (state.host.contains(event.target) || state.portal.contains(event.target) || state.video === event.target) activeState = state;
-      if (state.dialog?.classList.contains('menu') && !path.includes(state.dialog)) {
-        if (state.host.contains(event.target) && path.some(node => node instanceof Element && node.matches('.word'))) return;
-        closeDialog(state);
+    });
+  }, true);
+  window.addEventListener('click', event => {
+    const path = event.composedPath();
+    states.forEach(state => {
+      if (!state.dialog || path.includes(state.dialog)) return;
+      const word = path.includes(state.caption) && path.some(node => node instanceof Element && node.matches('.word'));
+      if (word && state.dialog.classList.contains('menu')) return;
+      const rect = state.video.getBoundingClientRect();
+      const surface = path.includes(state.mountParent) && !path.includes(state.host) &&
+        event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom &&
+        !event.target.closest('button,a,input,textarea,select,[role=slider],[role=button]');
+      // A player click would toggle playback again after closeDialog resumes it.
+      if (word || (state.resumeAfterDialog && (path.includes(state.video) || surface))) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
       }
+      closeDialog(state);
     });
   }, true);
 })();

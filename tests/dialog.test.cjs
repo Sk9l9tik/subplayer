@@ -184,10 +184,7 @@ test('dictionary outside dismissal, lookup races, manual export, keyboard focus 
     assert.equal(await panel.locator('[name=source]').inputValue(), 'Fixture video title');
     await panel.locator('summary').click();
     await panel.locator('[name=definition]').fill('My manual definition');
-    await page.mouse.click(760, 600);
-    assert.equal(await panel.count(), 1, 'outside clicks must not discard export edits');
-    await page.getByRole('button', { name: 'First', exact: true }).evaluate(node => node.click());
-    assert.equal(await panel.count(), 1, 'caption word clicks must not replace the export form');
+    assert.equal(await panel.count(), 1, 'inside clicks keep export open');
     assert.equal(await panel.locator('[name=definition]').inputValue(), 'My manual definition');
     assert.equal(await panel.locator('[name=word]').inputValue(), 'second');
     assert.equal(await page.evaluate(() => window.requests.filter(request => request.action === 'lookup').length), 2);
@@ -582,6 +579,22 @@ test('closing word lookup resumes prior playback without resuming during dialog 
     await page.getByRole('button', { name: 'Beta', exact: true }).click();
     await page.locator('#outside').click();
     assert.equal(await page.evaluate(() => window.playCalls), 4, 'lookup on a previously paused video must not start playback');
+    await page.evaluate(() => {
+      window.playing = true;
+      const video = document.querySelector('video');
+      video.addEventListener('click', () => video.paused ? video.play() : video.pause());
+    });
+    for (const exportOpen of [false, true]) {
+      await page.getByRole('button', { name: 'Alpha', exact: true }).click();
+      if (exportOpen) {
+        await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+        await page.locator('[name=word]').fill('Edited');
+      }
+      await page.mouse.click(30, 30);
+      assert.equal(await page.getByRole('dialog').count(), 0);
+      assert.equal(await page.evaluate(() => window.playing), true, 'the player must not toggle back to pause');
+    }
+    assert.equal(await page.evaluate(() => window.playCalls), 6);
   } finally { await browser.close(); }
 });
 
@@ -892,7 +905,9 @@ test('recording pauses and stops when the selected subtitle end boundary is reac
     await page.getByRole('button', { name: '+ Anki', exact: true }).click();
     const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
     await panel.getByRole('button', { name: 'Record', exact: true }).click();
-    await page.waitForFunction(() => document.querySelector('video').currentTime === 2);
+    await page.waitForFunction(() => !document.querySelector('video').paused);
+    const seek = await page.locator('video').evaluate(video => ({ time: video.currentTime, firefox: typeof video.mozCaptureStream === 'function' }));
+    assert.equal(seek.time, seek.firefox ? 2.01 : 2, 'only Firefox capture compensates for decoder preroll');
     await page.evaluate(() => {
       const video = document.querySelector('video'); video.currentTime = 6;
       video.dispatchEvent(new Event('timeupdate'));

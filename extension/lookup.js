@@ -56,12 +56,12 @@
   }
 
   function plainText(html) {
-    return html.replace(/<[^>]*>/g, "").replace(/&(#\d+|#x[\da-f]+|amp|lt|gt|quot|#39);/gi, entity => {
-      const named = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" };
+    return html.replace(/<br\b[^>]*>/gi, "\n").replace(/<[^>]*>/g, "").replace(/&(#\d+|#x[\da-f]+|amp|lt|gt|quot|#39|nbsp);/gi, entity => {
+      const named = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " " };
       if (named[entity.toLowerCase()]) return named[entity.toLowerCase()];
       const code = entity[2]?.toLowerCase() === "x" ? parseInt(entity.slice(3, -1), 16) : parseInt(entity.slice(2, -1), 10);
       return Number.isFinite(code) ? String.fromCodePoint(code) : entity;
-    }).trim();
+    }).replace(/[^\S\r\n]+/g, " ").replace(/ *\r?\n */g, "\n").replace(/ +([,.;:!?])/g, "$1").trim();
   }
 
   async function translateYandex(sentence, word) {

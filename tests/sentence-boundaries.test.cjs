@@ -14,7 +14,11 @@ async function withRange(fixture, check) {
       Object.defineProperty(video, 'currentTime', { configurable: true, get: () => now, set() {} });
       Object.defineProperty(video, 'duration', { configurable: true, get: () => duration });
       video.pause = () => {}; video.play = () => Promise.resolve();
-      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async () => ({ ok: true, result: {} }) } };
+      window.lookupRequests = [];
+      window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async request => {
+        if (request.action === 'lookup') window.lookupRequests.push(request);
+        return { ok: true, result: {} };
+      } } };
     }, fixture);
     for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
     const timestamp = seconds => '00:00:' + String(seconds).padStart(2, '0') + ',000';
@@ -24,7 +28,9 @@ async function withRange(fixture, check) {
       input.value = String(offset); input.dispatchEvent(new Event('change', { bubbles: true }));
     }, fixture.offset);
     const words = fixture.word ? page.getByRole('button', { name: fixture.word, exact: true }) : page.locator('.caption .word');
-    await words.nth(fixture.occurrence || 0).click();
+    const selected = words.nth(fixture.occurrence || 0);
+    if (fixture.syntheticClick) await selected.evaluate(node => node.click());
+    else await selected.click();
     await page.getByRole('button', { name: '+ Anki', exact: true }).click();
     await check(page.getByRole('dialog', { name: 'Anki Export', exact: true }), page);
   } finally { await browser.close(); }
@@ -243,6 +249,46 @@ test('labels for selected and following sentence starts stay distinct near the r
     await panel.getByRole('button', { name: 'Following.', exact: true }).click();
     await assertRange(panel, 12, 20, 'Following.');
   });
+});
+
+test('sound-only selection stays on the selected noise rather than following noises and speech', async () => {
+  await withRange({ now: 1, word: '[yelping]', cues: [[0, 2, '[yelping]'], [2, 4, '[yelping]'], [4, 6, 'The hero speaks.']] }, async panel => {
+    await assertRange(panel, 0, 2, '[yelping]');
+  });
+});
+
+test('song context is the selected lyric cue, not everything up to an ellipsis', async () => {
+  await withRange({ now: 3, word: 'target', cues: [[0, 2, '♪ First line ♪'], [2, 4, '♪ Selected target lyric ♪'], [4, 6, '♪ Last line... ♪']] }, async panel => {
+    await assertRange(panel, 2, 4, '♪ Selected target lyric ♪');
+  });
+});
+
+test('a clicked final word is retained when the next sentence starts with the same word', async () => {
+  await withRange({ now: 1, word: 'less.', cues: [[0, 2, 'Do it in five steps or less.'], [2, 4, 'Less is more.']] }, async panel => {
+    await assertRange(panel, 0, 2, 'Do it in five steps or less.');
+  });
+});
+
+test('partial-word cumulative snapshots keep the final word in its original sentence', async () => {
+  const prefix = 'Today we go from idea to production in five steps or ';
+  await withRange({ now: 3, word: 'less.', cues: [[0, 6, prefix + 'les'], [1, 6, prefix + 'less. Do you need code?']] }, async panel => {
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), prefix + 'less.');
+    assert.ok(Number(await panel.getByLabel('Audio start').inputValue()) < 4);
+    assert.ok(Number(await panel.getByLabel('Audio end').inputValue()) <= 6);
+  });
+});
+
+test('a giant punctuation-free cue keeps lookup and export near the selected word, not the whole transcript', async () => {
+  const text = Array.from({ length: 140 }, (_, index) => `word${index}`).join(' ');
+  for (const index of [2, 70, 137]) {
+    const word = `word${index}`;
+    await withRange({ now: 3, duration: 40, word, syntheticClick: true, cues: [[0, 30, text]] }, async (panel, page) => {
+      const context = await panel.locator('[name=sentence]').inputValue();
+      assert.ok(context.length <= 240);
+      assert.ok(context.split(' ').includes(word), `selected ${word} stays in context`);
+      assert.equal(await page.evaluate(() => window.lookupRequests[0].sentence), context);
+    });
+  }
 });
 
 test('negative subtitle delay does not create a negative recording start', async () => {

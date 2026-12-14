@@ -114,6 +114,8 @@
     }
     for (const [selector, text] of [[".preview-note", "Changes update as you edit"], [".appearance .section-heading .eyebrow", "MAKE IT YOURS"], [".appearance .section-heading h1, .appearance .section-heading h3", "Appearance"], ["#reset", "Reset"], [".appearance-note", "Second subtitles appear only when the site exposes that language. No automatic translation."]]) document.querySelector(selector).textContent = t(text);
     document.querySelector(".options-link").textContent = t("Settings");
+    const guide = document.querySelector(".guide-link");
+    if (guide) guide.textContent = language === "ru" ? "Руководство" : "Guide";
     document.getElementById("appearance-panel").setAttribute("aria-label", t("Subtitle appearance"));
     for (const title of controls.querySelectorAll(".group-title")) title.textContent = t(title.dataset.translation);
     for (const field of fields.values()) {

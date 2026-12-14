@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Subplayer — Guide</title>
+  <link rel="stylesheet" href="guide.css">
+  <script src="guide.js" defer></script>
+</head>
+<body>
+  <header>
+    <strong>subplayer</strong>
+    <select aria-label="Guide language / Язык руководства">
+      <option value="en" lang="en">English</option>
+      <option value="ru" lang="ru">Русский</option>
+    </select>
+  </header>
+  <main>
+    <article lang="en">
+      <h1>Subplayer guide</h1>
+      <nav aria-label="Guide sections"><a href="#watch">Playback</a><a href="#translate">Translation</a><a href="#anki">Anki</a><a href="#help">Troubleshooting</a></nav>
+      <h2>Your first translation</h2>
+      <p>You need an internet connection and a video with English subtitles. No Anki, dictionary download or API key is required to start.</p>
+      <ol>
+        <li>Reload your video tab after installing Subplayer. Start playback and enable English captions using <strong>CC</strong>.</li>
+        <li>No captions? Press <kbd>Alt+Shift+O</kbd> and choose <strong>Import</strong> to load an SRT or VTT file.</li>
+        <li>Click a word. The video pauses and a dictionary card opens. Press <kbd>Esc</kbd> or click outside the card to return to the video.</li>
+        <li>For a phrase, click the first word, then hold <kbd>Shift</kbd> and click the last. For a recognized phrasal verb like <em>give up</em>, click either part.</li>
+      </ol>
+      <h2 id="watch">Playback and shortcuts</h2>
+      <ul>
+        <li><kbd>Alt+M</kbd> or <kbd>Alt+Shift+M</kbd> opens the menu. Change subtitle size and position here. Choose <a href="options.html#general">Settings → General</a> for the extension language.</li>
+        <li><kbd>Alt+Shift+S</kbd> hides or restores subtitles. Right-click a subtitle for player controls. If imported captions appear a second early, set <strong>Subtitle delay</strong> to 1; if late, use −1.</li>
+        <li>To jump between lines, open <a href="options.html#services">Services</a> → <strong>Left and right arrows → Previous / next subtitle</strong>. Save settings and return to the player. Use <kbd>←</kbd> and <kbd>→</kbd> outside text fields.</li>
+      </ul>
+      <h2 id="translate">Translation and dictionaries</h2>
+      <p>By default Yandex Translate fills missing word translations. Sentence context goes to Yandex even without a key. For local definitions, open <a href="options.html#dictionaries">Dictionaries</a> → <strong>Install / restore dictionaries</strong>. Allow several GB of disk space and keep the tab open until the download finishes.</p>
+      <p>For model-generated translations and definitions, choose <a href="options.html#services">Services</a> → <strong>Missing dictionary fields → Model</strong>. Enter the API URL, key and model ID from your provider, then <strong>Save settings</strong>. Use <strong>↻</strong> on the card for another sentence translation.</p>
+      <p>Keys are stored locally without encryption. Model requests share the word and context and may cost money. This includes service checks and phrasal verb explanations even in Yandex mode. Leave the key empty to avoid model requests.</p>
+      <h2 id="anki">Your first Anki card</h2>
+      <ol>
+        <li>In desktop Anki use <strong>Tools → Add-ons → Get Add-ons</strong> and enter <code>2055492159</code> for AnkiConnect. Restart Anki and leave it open.</li>
+        <li>In <a href="options.html#anki">Anki settings</a> enter an existing deck and Lapis-compatible note type (defaults: Mining and Lapis). Add your AnkiConnect key if required and save.</li>
+        <li>Click a word → <strong>+ Anki</strong>. Edit the text, adjust the audio handles and use <strong>Replay segment</strong> to check the cut. If capture is available, press <strong>Record</strong> after each change to the range, then <strong>Export</strong>.</li>
+      </ol>
+      <p><strong>Clicking outside Anki Export, Cancel or Esc discards unsaved edits.</strong></p>
+      <h2 id="help">Troubleshooting</h2>
+      <details><summary>Shortcuts do not work</summary><p>In Firefox open <code>about:addons</code> → gear menu → Manage Extension Shortcuts. Resolve conflicting combinations. Click inside the player before using the arrows.</p></details>
+      <details><summary>Subtitles are missing or not clickable</summary><p>Reload the tab and turn on CC. Exit fullscreen and try Alt+Shift+S. Text burned into video cannot be clicked. Import SRT/VTT if the site does not provide accessible subtitle text or timing.</p></details>
+      <details><summary>No translation or definition</summary><p>Check your connection and enabled dictionaries. Yandex provides translations, not definitions. For a model check the API URL, key (401), model ID and rate limit (429).</p></details>
+      <details><summary>Audio starts or ends in the wrong place</summary><p>Subtitles usually time whole lines, not individual words. Check the selected segment by ear, move the handles and record again.</p></details>
+      <details><summary>Anki export fails</summary><p>Check that Anki is running, AnkiConnect responds at <code>http://127.0.0.1:8765</code> and deck and note type names match. If you see “Screenshot unavailable”, uncheck <strong>Attach screenshot</strong> and retry.</p></details>
+    </article>
+    <article lang="ru">
+      <h1>Руководство Subplayer</h1>
+      <nav aria-label="Разделы руководства"><a href="#view">Просмотр</a><a href="#translation">Перевод</a><a href="#export">Anki</a><a href="#errors">Решение проблем</a></nav>
+      <h2>Первый перевод</h2>
+      <p>Понадобятся интернет и видео с английскими субтитрами. Для начала не нужны ни Anki, ни словари, ни ключ модели.</p>
+      <ol>
+        <li>После установки расширения обновите вкладку с видео. Запустите его и включите английские субтитры кнопкой <strong>CC</strong>.</li>
+        <li>Нет субтитров? Нажмите <kbd>Alt+Shift+O</kbd> → <strong>Import</strong> и выберите файл SRT или VTT.</li>
+        <li>Нажмите слово в субтитрах. Видео остановится, откроется карточка. Чтобы вернуться к просмотру, нажмите <kbd>Esc</kbd> или щёлкните вне карточки.</li>
+        <li>Для перевода фразы нажмите первое слово, затем с зажатым <kbd>Shift</kbd> — последнее. У распознанного фразового глагола, например <em>give up</em>, достаточно нажать любую часть.</li>
+      </ol>
+      <h2 id="view">Просмотр и горячие клавиши</h2>
+      <ul>
+        <li><kbd>Alt+M</kbd> или <kbd>Alt+Shift+M</kbd> открывает меню. Здесь можно изменить размер и положение текста. Язык расширения меняется в разделе <a href="options.html#general">Настройки → Общие</a>.</li>
+        <li><kbd>Alt+Shift+S</kbd> скрывает или возвращает субтитры. Правая кнопка на субтитрах открывает панель плеера. Если текст из файла появляется на секунду раньше, поставьте <strong>Subtitle delay</strong> равным 1, если позже — −1.</li>
+        <li>Для перехода между репликами откройте <a href="options.html#services">Сервисы</a> → <strong>Стрелки влево и вправо → Предыдущий / следующий субтитр</strong>. Сохраните настройки, вернитесь в плеер и нажмите <kbd>←</kbd> или <kbd>→</kbd> вне поля ввода.</li>
+      </ul>
+      <h2 id="translation">Перевод и словари</h2>
+      <p>Если в словаре нет перевода, по умолчанию его ищет Яндекс. Предложение для перевода тоже отправляется в Яндекс, даже без ключа. Для локальных определений откройте <a href="options.html#dictionaries">Словари</a> → <strong>Установить / восстановить словари</strong>. Освободите несколько гигабайт на диске и не закрывайте вкладку до окончания загрузки.</p>
+      <p>Для получения перевода и определений от модели выберите <a href="options.html#services">Сервисы</a> → <strong>Если в словаре не хватает данных → Модель</strong>. Укажите адрес API, ключ и идентификатор модели от провайдера. Нажмите <strong>Сохранить настройки</strong>. Кнопка <strong>↻</strong> в карточке запрашивает другой перевод предложения.</p>
+      <p>Ключи хранятся на устройстве без шифрования. Модель получает слово и контекст. Запросы могут быть платными, в том числе проверка сервисов и разбор фразовых глаголов даже в режиме Яндекса. Чтобы не обращаться к модели, оставьте ключ пустым.</p>
+      <h2 id="export">Первая карточка Anki</h2>
+      <ol>
+        <li>В настольной Anki откройте <strong>Инструменты → Дополнения → Загрузить дополнения</strong> и введите код AnkiConnect <code>2055492159</code>. Перезапустите Anki и оставьте её открытой.</li>
+        <li>В <a href="options.html#anki">настройках Anki</a> укажите существующую колоду и совместимый с Lapis тип записи (по умолчанию Mining и Lapis). Если нужен ключ AnkiConnect, введите его здесь и сохраните настройки.</li>
+        <li>Нажмите слово → <strong>+ Anki</strong>. Проверьте текст, настройте границы звука и прослушайте фрагмент через <strong>Replay segment</strong>. Если захват доступен, после каждого изменения границ нажимайте <strong>Record</strong>. Затем нажмите <strong>Export</strong>.</li>
+      </ol>
+      <p><strong>Клик вне Anki Export, Cancel или Esc закроет форму без сохранения правок.</strong></p>
+      <h2 id="errors">Решение проблем</h2>
+      <details><summary>Не работают горячие клавиши</summary><p>В Firefox откройте <code>about:addons</code> → шестерёнка → управление сочетаниями клавиш. Смените конфликтующие комбинации. Перед нажатием стрелок щёлкните внутри плеера.</p></details>
+      <details><summary>Субтитры не видны или не нажимаются</summary><p>Обновите вкладку и включите CC. Выйдите из полноэкранного режима и попробуйте Alt+Shift+S. Текст, вшитый в картинку, недоступен. Если сайт не отдаёт текст или таймкоды, импортируйте SRT/VTT.</p></details>
+      <details><summary>Нет перевода или определения</summary><p>Проверьте интернет и включённые словари. Яндекс переводит слова, но не даёт определений. Для модели проверьте адрес API, ключ (401), идентификатор модели и лимит запросов (429).</p></details>
+      <details><summary>Звук начинается или заканчивается не там</summary><p>Субтитры обычно размечены по репликам, а не по словам. Прослушайте фрагмент, подвиньте границы и запишите звук заново.</p></details>
+      <details><summary>Не получается экспортировать в Anki</summary><p>Убедитесь, что Anki запущена, AnkiConnect отвечает по адресу <code>http://127.0.0.1:8765</code>, а названия колоды и типа записи совпадают. При ошибке «Screenshot unavailable» снимите флажок <strong>Attach screenshot</strong> и повторите экспорт.</p></details>
+    </article>
+  </main>
+</body>
+</html>

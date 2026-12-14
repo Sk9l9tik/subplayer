@@ -38,6 +38,30 @@ async function launch() {
   return { browser, page };
 }
 
+test('popup and settings link to the local guide with switchable English and Russian instructions', async () => {
+  const { browser, page } = await launch();
+  try {
+    assert.equal(await page.getByRole('link', { name: 'Guide' }).getAttribute('href'), 'guide.html');
+    await page.locator('#settings-language').selectOption('ru');
+    await page.getByRole('link', { name: 'Руководство' }).waitFor();
+    await page.goto('http://options.test/popup.html');
+    const link = page.getByRole('link', { name: 'Руководство' });
+    assert.equal(await link.getAttribute('target'), '_blank');
+    await page.goto(await link.evaluate(node => node.href));
+    await page.getByRole('heading', { name: 'Первый перевод' }).waitFor();
+    await page.setViewportSize({ width: 340, height: 600 });
+    for (const [lang, heading] of [['ru', 'Решение проблем'], ['en', 'Troubleshooting']]) {
+      await page.locator('select').selectOption(lang);
+      assert.equal(await page.locator('html').getAttribute('lang'), lang);
+      await page.getByRole('heading', { name: heading }).waitFor();
+      assert.equal(await page.locator('article:visible').count(), 1);
+      assert.ok(await page.locator('article:visible details').count() >= 4);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    assert.equal(await page.evaluate(() => window.saved.settingsLanguage), 'ru');
+  } finally { await browser.close(); }
+});
+
 test('options load and save local settings without inventing an OpenRouter model', async () => {
   const { browser, page } = await launch();
   try {

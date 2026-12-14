@@ -114,17 +114,32 @@
       return { start: cue.start, end: cue.end, text: String(cue.text).replace(/\s+/g, ' ').trim(), estimated: !!cue.estimated };
     }).sort(function(a, b) { return a.start - b.start || a.end - b.end; });
     const unique = [];
+    function standalone(text) {
+      return /[♪♫]|^\[[^\]]+\]$|^\([^)]*\)$|^(?:h?m{2,}|u+h+|a+h{2,}|м{2,})[.!?…]*$/iu.test(text);
+    }
     ordered.forEach(function(cue, index) {
       const previous = ordered[index - 1], tail = unique[unique.length - 1];
+      if (standalone(cue.text) || previous && standalone(previous.text)) {
+        unique.push({ start: cue.start, end: cue.end, text: cue.text, estimated: cue.estimated });
+        return;
+      }
       if (previous && previous.text === cue.text && (cue.start < previous.end || previous.estimated && cue.estimated && cue.start === previous.end)) {
         tail.end = Math.max(tail.end, cue.end); tail.estimated = tail.estimated || cue.estimated;
         return;
       }
       if (previous && cue.start - previous.end < 1.5 && previous.text !== cue.text) {
         const before = previous.text.split(' '), after = cue.text.split(' ');
+        const lastWord = before[before.length - 1], growingWord = after[before.length - 1];
+        const expanding = (cue.start < previous.end || previous.estimated && cue.estimated) &&
+          growingWord && growingWord.length > lastWord.length && growingWord.startsWith(lastWord) && /^[\p{L}\p{N}]/u.test(growingWord.slice(lastWord.length)) &&
+          before.slice(0, -1).every(function(word, at) { return word === after[at]; }) && tail.text.endsWith(lastWord);
+        if (expanding) {
+          tail.text = tail.text.slice(0, -lastWord.length) + growingWord;
+          before[before.length - 1] = growingWord;
+        }
         const normalized = function(word) { return word.replace(/[.!?…。！？]+["'”’)}\]]*$/, ''); };
         const tokens = before.map(normalized), next = after.map(normalized);
-        const minimum = before.length === 1 && after.length > 1 &&
+        const minimum = expanding || before.length === 1 && after.length > 1 &&
           (cue.start < previous.end || previous.estimated && cue.estimated) ? 1 : 2;
         let shared = Math.min(tokens.length, next.length);
         while (shared >= minimum && !next.slice(0, shared).every(function(word, at) { return word === tokens[tokens.length - shared + at]; })) shared -= 1;
@@ -168,7 +183,8 @@
           return piece.cue.start + fraction / piece.cue.text.length * (piece.cue.end - piece.cue.start);
         }));
         const sentence = { start: start, end: end, text: selected, estimated: from > first.from || to < last.to || covered.some(function(piece) { return piece.cue.estimated; }) };
-        while (result.length && sentence.start < result[result.length - 1].end - .000001) {
+        while (result.length && sentence.start < result[result.length - 1].end - .000001 &&
+          !standalone(result[result.length - 1].text) && !standalone(sentence.text)) {
           const previous = result.pop();
           sentence.start = Math.min(previous.start, sentence.start);
           sentence.end = Math.max(previous.end, sentence.end);
@@ -204,11 +220,32 @@
       batch = []; batchEnd = -Infinity;
     }
     unique.forEach(function(cue) {
-      if (batch.length && cue.start - batchEnd >= 1.5) flush();
+      if (batch.length && (cue.start - batchEnd >= 1.5 || standalone(cue.text) || !cue.estimated && cue.end - batch[0].start > 10)) flush();
       batch.push(cue); batchEnd = Math.max(batchEnd, cue.end);
+      if (standalone(cue.text)) flush();
     });
     flush();
-    return result;
+    return result.flatMap(function(sentence) {
+      if (sentence.text.length <= 240) return [sentence];
+      const chunks = [];
+      let from = 0;
+      while (from < sentence.text.length) {
+        let to = Math.min(sentence.text.length, from + 240);
+        if (to < sentence.text.length) {
+          const space = sentence.text.lastIndexOf(' ', to);
+          if (space > from) to = space;
+        }
+        chunks.push({
+          start: sentence.start + from / sentence.text.length * (sentence.end - sentence.start),
+          end: sentence.start + to / sentence.text.length * (sentence.end - sentence.start),
+          text: sentence.text.slice(from, to), estimated: true
+        });
+        from = to;
+        while (sentence.text[from] === ' ') from += 1;
+        if (from < sentence.text.length) chunks[chunks.length - 1].end = sentence.start + from / sentence.text.length * (sentence.end - sentence.start);
+      }
+      return chunks;
+    });
   }
 
   root.SubplayerSubtitles = { parse: parse, parseYoutube: parseYoutube, activeAt: activeAt, sentences: sentences };

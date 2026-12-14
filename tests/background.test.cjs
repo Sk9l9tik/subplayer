@@ -8,7 +8,8 @@ function setup(lookup = async () => ({ definition: 'test' }), exportNote = async
   const browser = {
     runtime: { id: 'subplayer@enghelper.local', onMessage: { addListener(fn) { listener = fn; } }, onConnect: { addListener() {} } },
     storage: { local: { get: async () => ({ enghelperSettings: settings }) }, onChanged: { addListener(fn) { onChanged = fn; } } },
-    commands: { onCommand: { addListener() {} } }
+    commands: { onCommand: { addListener(fn) { browser.command = fn; } } },
+    browserAction: { openPopup: async () => { browser.popupOpened = true; } }
   };
   const SubplayerDictionary = { lookup: async () => null, status: async () => ({ name: 'dict', count: 2 }) };
   const SubplayerLookup = { settings: value => ({ ...value, openRouterModels: (value.openRouterModel || '').split(';').filter(Boolean) }), lookup, retranslate: lookup, retranslateStream: lookup, localResult: (_message, entry) => entry };
@@ -19,8 +20,18 @@ function setup(lookup = async () => ({ definition: 'test' }), exportNote = async
   send.anki = SubplayerAnki;
   send.dictionary = SubplayerDictionary;
   send.translation = SubplayerLookup;
+  send.browser = browser;
   return send;
 }
+
+test('menu shortcuts open the toolbar popup without a video tab', async () => {
+  const { commands } = require('../extension/manifest.json');
+  assert.equal(commands._execute_browser_action.suggested_key.default, 'Alt+Shift+M');
+  assert.equal(commands['open-menu'].suggested_key.default, 'Alt+M');
+  const { browser } = setup();
+  await browser.command('open-menu');
+  assert.equal(browser.popupOpened, true);
+});
 
 test('background bounds JS concurrency, rejects foreign senders and reports errors', async () => {
   const resolvers = [];
