@@ -15,8 +15,8 @@ test('inoriginal replacement captions share the original bottom edge without res
         onChanged: { addListener(fn) { window.storageChanged = fn; } }
       }, runtime: { onMessage: { addListener() {} } } };
     });
-    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
-    await page.getByRole('button', { name: 'Chihuahua.', exact: true }).waitFor();
+    for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
+    await page.getByRole('button', { name: 'Chihuahua', exact: true }).waitFor();
     const caption = page.locator('.caption');
     const lane = page.locator('.player-subs').first();
     assert.deepEqual(await lane.evaluate(el => [getComputedStyle(el).clipPath, getComputedStyle(el).pointerEvents, getComputedStyle(el).opacity]), ['inset(100%)', 'none', '1']);
@@ -111,7 +111,7 @@ test('inoriginal center controls and source rows do not lift captions into the m
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 } });
     await page.setContent('<style>body{margin:0}.screen-player{position:relative;width:1100px;height:900px}video{width:100%;height:100%}.player-controls{position:absolute;top:50%;width:100%;height:50%}.player-subs{position:absolute;inset:0}.sub-line{position:absolute;top:50%}.progress-track{position:absolute;bottom:90px;width:100%;height:4px;background:blue}</style><section class="screen-player"><video></video><div class="player-controls"></div><div class="progress-track"></div><div class="player-subs"><div class="sub-line sub-en">Bottom caption</div></div></section>');
-    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
     await page.getByRole('button', { name: 'Bottom', exact: true }).waitFor();
     const caption = page.locator('.caption');
     assert.equal(await caption.evaluate(el => el.style.bottom), '100px');

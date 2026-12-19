@@ -14,9 +14,9 @@ async function inject(page) {
       onChanged: { addListener(fn) { window.storageChanged = fn; } }
     }, runtime: { onMessage: { addListener(fn) { window.extensionMessage = fn; } } } };
   });
-  for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+  for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
   await page.locator('input[type=file]').setInputFiles({ name: 'layout.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\nOkay, now they are all physically connected. Step one is complete.\n') });
-  await page.getByRole('button', { name: 'Okay,', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Okay', exact: true }).waitFor();
 }
 
 test('wrapped backgrounds join and bottom captions clear visible player controls', async () => {
@@ -66,7 +66,7 @@ test('subtitle text and selection paint stay inside wrapped backgrounds and sepa
         onChanged: { addListener(fn) { window.storageChanged = fn; } }
       }, runtime: { onMessage: { addListener() {} } } };
     });
-    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
     await page.getByRole('button', { name: 'Great', exact: true }).waitFor();
     for (const settings of [
       { size: 48, lineHeight: 1 },
@@ -157,7 +157,7 @@ test('captions live in the player and scroll with document and nested content', 
     const nestedScroll = await geometry();
     assert.ok(Math.abs(nestedScroll.rootY - documentScroll.rootY + 60) < 1);
     assert.equal(nestedScroll.style, before.style, 'nested scrolling must not rewrite caption coordinates');
-    await page.getByRole('button', { name: 'Okay,', exact: true }).click();
+    await page.getByRole('button', { name: 'Okay', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Dictionary', exact: true });
     await dialog.waitFor();
     const box = await dialog.boundingBox();
@@ -186,7 +186,7 @@ test('caption mounting follows nested player scrolling and fullscreen wrappers',
     await page.locator('.inner').evaluate(el => el.requestFullscreen());
     await page.waitForFunction(() => document.fullscreenElement === document.querySelector('.inner') && document.fullscreenElement.contains(document.querySelector('video').__subplayerState.host));
     assert.equal(await page.evaluate(() => document.fullscreenElement.contains(document.querySelector('video').__subplayerState.host)), true);
-    await page.getByRole('button', { name: 'Okay,', exact: true }).click();
+    await page.getByRole('button', { name: 'Okay', exact: true }).click();
     const box = await page.getByRole('dialog', { name: 'Dictionary' }).boundingBox();
     assert.ok(box.y >= 0 && box.x >= 0 && box.x + box.width <= 1000 && box.y + box.height <= 850);
     await page.getByRole('button', { name: 'Close', exact: true }).click();
@@ -209,7 +209,7 @@ test('YouTube hover lookup does not chase fading player controls or repeatedly p
         return { ok: true, result: { definition: 'A stable definition' } };
       };
     });
-    const word = page.getByRole('button', { name: 'Okay,', exact: true });
+    const word = page.getByRole('button', { name: 'Okay', exact: true });
     await word.hover();
     assert.equal(await page.evaluate(() => window.pauseCalls), 0, 'plain hover must not pause');
     await page.mouse.move(900, 800);
@@ -229,21 +229,12 @@ test('YouTube hover lookup does not chase fading player controls or repeatedly p
   } finally { await browser.close(); }
 });
 
-test('growing captions fill a second line below the first and roll up only on line three', async () => {
+test('YouTube full videos roll the lower caption up while previews replace pairs', async () => {
   const browser = await launch();
   try {
     const page = await browser.newPage();
     await page.setContent('<div class="html5-video-player"><video style="width:700px;height:420px"></video><div class="ytp-caption-window-container"></div></div>');
-    for (const path of ['subtitles', 'captions', 'appearance', 'content']) await page.addScriptTag({ path: 'extension/' + path + '.js' });
-    await page.evaluate(() => {
-      const animate = Element.prototype.animate;
-      window.rolls = [];
-      Element.prototype.animate = function(frames, options) {
-        const animation = animate.call(this, frames, options);
-        window.rolls.push(animation);
-        return animation;
-      };
-    });
+    for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
     const setLines = async lines => {
       await page.locator('.ytp-caption-window-container').evaluate((container, lines) => {
         container.replaceChildren(...lines.map(text => {
@@ -255,35 +246,158 @@ test('growing captions fill a second line below the first and roll up only on li
           return line;
         }));
       }, lines);
-      await page.waitForFunction(({ node, text }) => node.firstElementChild?.textContent === text,
-        { node: await page.locator('.caption').elementHandle(), text: lines.join('\n') }, { timeout: 3000 });
+      await page.waitForFunction(({ video, text }) => {
+        const state = video.__subplayerState;
+        return (state.pages?.source ?? state.sentence) === text;
+      }, { video: await page.locator('video').elementHandle(), text: lines.join('\n') }, { timeout: 3000 });
     };
-    const finishRoll = () => page.evaluate(async () => {
-      const animations = window.rolls.splice(0);
-      await Promise.all(animations.map(animation => animation.finished));
-      return animations.length;
-    });
     const top = async word => (await page.getByRole('button', { name: word, exact: true }).boundingBox()).y;
+    const finishRoll = () => page.locator('.caption').evaluate(node => Promise.all(node.getAnimations({ subtree: true }).map(a => a.finished)));
+    await setLines(['One', 'Two']);
+    const firstY = await top('One'), secondY = await top('Two');
+    await page.locator('.ytp-caption-window-container').evaluate(el => el.replaceChildren());
+    assert.equal(await page.locator('.caption').isVisible(), true);
+    await page.locator('.ytp-caption-window-container').evaluate(el => {
+      el.animate([{ transform: 'translateY(30px)' }, { transform: 'translateY(0)' }], { duration: 640, easing: 'ease-out' });
+    });
+    await setLines(['Two', 'Three']);
+    const timing = await page.locator('.caption-row').evaluate(row => {
+      const motion = row.getAnimations()[0];
+      window.slide = motion;
+      return motion.effect.getTiming();
+    });
+    assert.equal(timing.duration, 640);
+    assert.equal(timing.easing, 'ease-out');
+    await setLines(['Two', 'Three more']);
+    assert.ok(await page.locator('.caption-row').evaluate(row => row.getAnimations()[0] === window.slide));
+    await finishRoll();
+    assert.equal(await top('Two'), firstY);
+    assert.equal(await top('Three'), secondY);
+    await setLines(['Two', 'Three more', 'Four']);
+    assert.equal(await page.locator('.caption-line').evaluate(line => line.getAnimations()[0].effect.getTiming().duration), 350);
+    await finishRoll();
+    assert.ok(Math.abs(await top('Three') - firstY) < 1);
+    assert.ok(Math.abs(await top('Four') - secondY) < 1);
+    await page.locator('video').evaluate(video => { video.parentElement.id = 'inline-preview-player'; });
     await setLines(['First']);
     const upper = await top('First');
     await setLines(['First', 'Second']);
-    assert.equal(await finishRoll(), 0);
     const lower = await top('Second');
     assert.ok(lower > upper);
     assert.equal(await top('First'), upper);
     await setLines(['First', 'Second', 'Third']);
-    assert.equal(await finishRoll(), 1);
-    assert.equal(await top('Second'), upper);
-    assert.equal(await top('Third'), lower);
-    await setLines(['Second', 'Third']);
-    assert.equal(await top('Second'), upper);
-    await setLines(['Third']);
-    assert.equal(await finishRoll(), 2);
     assert.equal(await top('Third'), upper);
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await setLines(['Third', 'Fourth']);
+    assert.ok(await top('Second') < upper);
+    await setLines(['Second', 'Third']);
+    assert.equal(await top('Third'), upper);
+    await setLines(['Second', 'Third', 'Fourth']);
+    assert.equal(await top('Third'), upper);
+    assert.equal(await top('Fourth'), lower);
     await setLines(['Fourth', 'Fifth']);
-    assert.equal(await finishRoll(), 0);
-    assert.equal(await top('Fourth'), upper);
+    assert.equal(await top('Fifth'), upper);
+    await setLines(['Fifth', 'Sixth']);
+    assert.equal(await top('Fifth'), upper);
+    assert.equal(await top('Sixth'), lower);
+    await setLines(['New', 'Pair', 'Next', 'Page']);
+    assert.equal(await top('New'), upper);
+    await page.locator('video').evaluate(video => {
+      Object.defineProperty(video, 'currentTime', { value: 2, configurable: true });
+      video.dispatchEvent(new Event('timeupdate'));
+    });
+    assert.equal(await top('Next'), upper);
+    assert.equal(await top('Page'), lower);
+    await page.locator('video').evaluate(video => {
+      video.parentElement.id = 'inline-preview-player';
+      video.style.cssText = 'width:466px;height:262px';
+    });
+    await setLines(['музыкальном инструменте, после чего наша', 'команда оценщиков его оценит, и вы']);
+    const visible = () => page.locator('.caption-row').evaluate(row => {
+      const box = row.getBoundingClientRect();
+      const words = [...row.querySelectorAll('.word')].filter(word => {
+        const rect = word.getBoundingClientRect();
+        const mid = rect.y + rect.height / 2;
+        return mid >= box.top && mid < box.bottom;
+      });
+      return [new Set(words.map(word => Math.round(word.getBoundingClientRect().y))).size, words.map(word => word.textContent)];
+    });
+    const [lines, first] = await visible();
+    assert.equal(lines, 2);
+    await page.locator('video').evaluate(video => {
+      Object.defineProperty(video, 'currentTime', { value: 4 });
+      video.dispatchEvent(new Event('timeupdate'));
+    });
+    const [nextLines, second] = await visible();
+    assert.equal(nextLines, 2);
+    assert.equal([...first, ...second].join(' '), 'музыкальном инструменте после чего наша команда оценщиков его оценит и вы');
+    assert.equal(await page.locator('.caption-line').textContent(), 'музыкальном инструменте, после чего наша\nкоманда оценщиков его оценит, и вы');
+  } finally { await browser.close(); }
+});
+
+test('Alt drag moves captions without lookup and reset restores Appearance', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<video style="width:900px;height:520px"></video>');
+    await inject(page);
+    const word = page.locator('.word').first();
+    const before = await word.boundingBox();
+    const moved = () => page.evaluate(async () => (await window.extensionMessage({ action: 'subtitleState' })).moved);
+    const layout = () => page.locator('.caption').evaluate(el => [el.style.width, el.style.left, el.style.bottom, el.style.top]);
+    const originalLayout = await layout();
+    assert.equal(await moved(), false);
+    await word.hover();
+    await page.keyboard.down('Alt');
+    await page.mouse.down();
+    await page.mouse.move(before.x + before.width / 2 + 20, before.y + before.height / 2 - 80);
+    await page.mouse.up();
+    await page.keyboard.up('Alt');
+    assert.ok(Math.abs((await word.boundingBox()).y - before.y + 80) < 2);
+    assert.equal(await page.locator('.menu').count(), 0);
+    assert.equal(await moved(), true);
+    assert.deepEqual(await layout(), originalLayout);
+    await page.evaluate(() => window.extensionMessage({ action: 'resetPosition' }));
+    assert.equal(await moved(), false);
+    assert.deepEqual(await layout(), originalLayout);
+    assert.deepEqual(await word.boundingBox(), before);
+    await page.evaluate(() => window.extensionMessage({ action: 'toggle' }));
+    assert.equal(await page.evaluate(async () => (await window.extensionMessage({ action: 'subtitleState' })).enabled), false);
+  } finally { await browser.close(); }
+});
+
+test('YouTube thumbnail uses smaller text and restores normal size when reused', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<div id="inline-preview-player" class="html5-video-player"><video style="width:360px;height:202px"></video></div>');
+    await inject(page);
+    const word = page.locator('.word').first();
+    const preview = await word.boundingBox();
+    assert.ok(preview.height < 22 && preview.y > 80);
+    await page.locator('video').evaluate(video => { video.parentNode.id = 'movie_player'; video.style.width = '900px'; video.style.height = '500px'; });
+    await page.waitForFunction(node => node.getBoundingClientRect().height > 30, await word.elementHandle());
+  } finally { await browser.close(); }
+});
+
+test('a cue change between mouse down and up keeps the original lookup target', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<video style="width:900px;height:520px"></video>');
+    await inject(page);
+    await page.evaluate(() => {
+      window.browser.runtime.sendMessage = async request => {
+        if (request.action === 'lookup') window.clicked = request.word;
+        return { ok: true, result: {} };
+      };
+    });
+    await page.locator('.word').first().hover();
+    await page.mouse.down();
+    await page.locator('video').evaluate(video => {
+      Object.defineProperty(video, 'currentTime', { value: 12 });
+      video.dispatchEvent(new Event('timeupdate'));
+    });
+    await page.mouse.up();
+    await page.waitForFunction(() => window.clicked === 'Okay', null, { timeout: 3000 });
+    await page.locator('.caption').waitFor({ state: 'hidden', timeout: 3000 });
   } finally { await browser.close(); }
 });

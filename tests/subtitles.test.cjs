@@ -337,3 +337,14 @@ test('sentence timing is relative to the source cue clock and ignores empty or i
   ])), [{ start: -1, end: 1, text: 'Offset.', estimated: false }]);
   assert.deepEqual(plain(sentences([])), []);
 });
+
+test('ellipsis continues adjacent cues without crossing pauses or new sentences', () => {
+  const split = (first, second, start = 1) => plain(sentences([
+    { start: 0, end: 1, text: first }, { start, end: 4, text: second }
+  ]));
+  for (const [a, b] of [['I was...', 'going home.'], ['Она…', '… не знала.'], ['Then...', '...I left.']]) {
+    assert.deepEqual(split(a, b), [{ start: 0, end: 4, text: a + ' ' + b, estimated: false }]);
+  }
+  assert.equal(split('Wait…', 'Stop!').length, 2);
+  assert.equal(split('Wait...', 'please.', 3).length, 2);
+});

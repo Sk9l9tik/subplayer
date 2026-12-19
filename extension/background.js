@@ -1,6 +1,11 @@
 "use strict";
 
-const ACTIONS = new Set(["lookup", "lookupPreview", "explainPhrase", "retranslate", "export", "status"]);
+browser.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === "install") return browser.tabs.create({ url: browser.runtime.getURL("guide.html") });
+});
+
+const ACTIONS = new Set(["lookup", "lookupPreview", "explainPhrase", "retranslate", "export", "editLast", "prefetch", "status"]);
+let warming = false;
 let pending = 0;
 let generation = 0;
 const lookups = new Map();
@@ -17,6 +22,15 @@ browser.storage.onChanged.addListener((changes, area) => {
 
 function validate(message) {
   if (bytes(JSON.stringify(message)) > 2 * 1024 * 1024) throw new Error("Request is too large.");
+  if (message.action === "editLast") return;
+  if (message.action === "prefetch") {
+    if (typeof message.sentence !== "string" || bytes(message.sentence) > 8192 ||
+        !Array.isArray(message.words) || message.words.length > 16 ||
+        message.words.some(word => typeof word !== "string" || !word.trim() || bytes(word) > 256)) {
+      throw new Error("Invalid dictionary prefetch.");
+    }
+    return;
+  }
   if (message.action === "status") {
     if (message.checkTranslation !== undefined && typeof message.checkTranslation !== "boolean") throw new Error("Invalid translation check.");
     if (message.translationSettings !== undefined && (!message.translationSettings || typeof message.translationSettings !== "object" || Array.isArray(message.translationSettings))) throw new Error("Invalid translation settings.");
@@ -33,17 +47,26 @@ function validate(message) {
 
 async function dictionaryEntry(word, sentence) {
   const key = JSON.stringify([word, sentence]);
-  if (dictionaryEntries.has(key)) return dictionaryEntries.get(key);
+  if (dictionaryEntries.has(key)) {
+    const hit = dictionaryEntries.get(key);
+    dictionaryEntries.delete(key);
+    dictionaryEntries.set(key, hit);
+    return hit;
+  }
   const entry = SubplayerDictionary.lookup(word, sentence);
   dictionaryEntries.set(key, entry);
-  if (dictionaryEntries.size > 32) dictionaryEntries.delete(dictionaryEntries.keys().next().value);
+  if (dictionaryEntries.size > 64) dictionaryEntries.delete(dictionaryEntries.keys().next().value);
   try { return await entry; }
-  catch (error) { dictionaryEntries.delete(key); throw error; }
+  catch (error) {
+    if (dictionaryEntries.get(key) === entry) dictionaryEntries.delete(key);
+    throw error;
+  }
 }
 
 async function dispatch(message) {
   const stored = await browser.storage.local.get("enghelperSettings");
   const config = SubplayerLookup.settings(stored.enghelperSettings);
+  if (message.action === "editLast") return SubplayerAnki.editLast(config);
   if (message.action === "explainPhrase") return SubplayerLookup.explainPhrase(message, config);
   if (message.action === "status") {
     const dictionary = await SubplayerDictionary.status();
@@ -80,6 +103,22 @@ browser.runtime.onMessage.addListener((message, sender) => {
   if (sender.id !== browser.runtime.id || !message || !ACTIONS.has(message.action)) return undefined;
   try { validate(message); }
   catch (error) { return Promise.resolve({ ok: false, error: error.message }); }
+  // Do not consume an interactive lookup slot or invoke remote translation.
+  if (message.action === "prefetch") {
+    if (warming || pending) return Promise.resolve({ ok: true });
+    warming = true;
+    const revision = generation;
+    return (async () => {
+      try {
+        for (const word of new Set(message.words)) {
+          if (revision !== generation || pending) break;
+          await dictionaryEntry(word, message.sentence);
+        }
+        return { ok: true };
+      } catch { return { ok: false }; }
+      finally { warming = false; }
+    })();
+  }
   const key = ["lookup", "explainPhrase"].includes(message.action) ? JSON.stringify([message.action, message.word, message.sentence, message.surface]) : null;
   const cached = key && lookups.get(key);
   if (cached && Date.now() - cached.time < 300000) return Promise.resolve(cached.response);
@@ -131,14 +170,17 @@ if (browser.runtime.onConnect) browser.runtime.onConnect.addListener(port => {
   });
 });
 
-function toggle(tab) {
-  if (tab && tab.id !== undefined) {
-    browser.tabs.sendMessage(tab.id, { action: "toggle" }).catch(() => { });
-  }
-}
-browser.commands.onCommand.addListener(command => {
-  if (command === "open-menu") return browser.browserAction.openPopup();
-  if (command === "toggle-subtitles") {
-    browser.tabs.query({ active: true, currentWindow: true }).then(tabs => toggle(tabs[0]));
-  }
+const toggling = new Set();
+browser.commands.onCommand.addListener(async command => {
+  if (command !== "toggle-subtitles" && command !== "reset-position") return;
+  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+  if (tab?.id === undefined) return;
+  if (command === "reset-position") return browser.tabs.sendMessage(tab.id, { action: "resetPosition" }).catch(() => {});
+  if (toggling.has(tab.id)) return;
+  toggling.add(tab.id);
+  try {
+    const state = await browser.tabs.sendMessage(tab.id, { action: "subtitleState" });
+    if (typeof state?.enabled === "boolean") await browser.tabs.sendMessage(tab.id, { action: "toggle", enabled: !state.enabled });
+  } catch (_) { /* No content script on restricted pages. */ }
+  finally { toggling.delete(tab.id); }
 });

@@ -23,7 +23,7 @@ async function openDomCaptionExport(page, captionText = 'how they do stuff. They
       return request.action === 'lookup' ? { ok: true, result: { sentenceTranslation: 'Исходный перевод' } } : { ok: true };
     } } };
   });
-  for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+  for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
   for (const update of updates) {
     await page.evaluate(({ time, text }) => {
       document.querySelector('video').currentTime = time;
@@ -31,9 +31,9 @@ async function openDomCaptionExport(page, captionText = 'how they do stuff. They
     }, update);
     await page.locator('.caption').filter({ hasText: update.text }).waitFor();
   }
-  await page.getByRole('button', { name: 'stuff.', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'stuff', exact: true }).waitFor();
   await page.locator('video').evaluate(video => { if (video.textTracks.length !== 0) throw new Error('fixture unexpectedly has native subtitle tracks'); });
-  await page.getByRole('button', { name: 'stuff.', exact: true }).click();
+  await page.getByRole('button', { name: 'stuff', exact: true }).click();
   await page.getByRole('button', { name: '+ Anki', exact: true }).click();
   return page.getByRole('dialog', { name: 'Anki Export', exact: true });
 }

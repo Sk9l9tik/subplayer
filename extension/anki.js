@@ -51,7 +51,11 @@
     let misc = context;
     if (Array.isArray(entry.forms) && entry.forms.length) misc += (misc ? '<br>' : '') + 'Forms: ' + entry.forms.map(html).join(', ');
     if (message.source) misc += '<div>' + html(message.source) + '</div>';
-    if (message.url) misc += '<div>' + html(message.url) + '</div>';
+    if (message.url) {
+      const url = html(message.url);
+      const link = /^https?:\/\/[^\s]+$/i.test(message.url) ? '<a href="' + url + '">' + url + '</a>' : url;
+      misc += '<div>' + link + '</div>';
+    }
     let glossary = context ? '<div>' + context + '</div>' : '';
     if (Array.isArray(entry.senses)) {
       const senses = entry.senses.filter(function(sense) { return Array.isArray(sense.translations) && sense.translations.length; });
@@ -72,6 +76,12 @@
     const pronunciation = media(entry.audio, 'pronunciation', 700 * 1024);
     const videoAudio = media(message.videoAudio, 'videoAudio', 650 * 1024);
     const picture = media(message.picture, 'picture', 700 * 1024);
+    // Check the actual fields without transferring attachments twice.
+    const checks = await request('canAddNotesWithErrorDetail', { notes: [note] }, settings);
+    if (!Array.isArray(checks) || checks.length !== 1 || typeof checks[0]?.canAdd !== 'boolean') {
+      throw new Error('AnkiConnect: Invalid duplicate check response');
+    }
+    if (!checks[0].canAdd) throw new Error('AnkiConnect: ' + (checks[0].error || 'Cannot add note; check for duplicates'));
     const audio = [];
     if (pronunciation) audio.push({ data: pronunciation, filename: 'enghelper_' + stem + '.mp3', fields: ['ExpressionAudio'] });
     else if (typeof entry.audioUrl === 'string' && entry.audioUrl.length <= 8192 && /^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/[^\s?#]+\.mp3$/i.test(entry.audioUrl)) {
@@ -85,7 +95,20 @@
     if (!Number.isSafeInteger(noteId) || noteId <= 0) throw new Error('AnkiConnect: Invalid note id');
     const result = { word: word, exported: true, noteId: noteId };
     if (!hasPronunciation) result.warning = 'Dictionary pronunciation unavailable; card exported without ExpressionAudio';
+    lastNoteId = noteId;
+    try {
+      await root.browser.storage.local.set({ subplayerLastNoteId: noteId });
+    } catch {
+      result.warning = [result.warning, 'Could not save the last note ID for future sessions'].filter(Boolean).join('; ');
+    }
     return result;
+  }
+  let lastNoteId;
+  async function editLast(settings = {}) {
+    const noteId = lastNoteId || (await root.browser.storage.local.get('subplayerLastNoteId')).subplayerLastNoteId;
+    if (!Number.isSafeInteger(noteId) || noteId <= 0) throw new Error('No previous Subplayer export to edit');
+    await request('guiEditNote', { note: noteId }, settings);
+    return { noteId: noteId, opened: true };
   }
   async function status(settings = {}) {
     const version = await request('version', {}, settings);
@@ -93,5 +116,5 @@
     return { available: true, version: version };
   }
 
-  root.SubplayerAnki = { exportNote: exportNote, status: status };
+  root.SubplayerAnki = { exportNote: exportNote, editLast: editLast, status: status };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

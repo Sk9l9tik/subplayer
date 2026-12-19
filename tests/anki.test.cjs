@@ -6,11 +6,24 @@ const vm = require('node:vm');
 const source = fs.readFileSync('extension/anki.js', 'utf8');
 const webm = Buffer.from('\x1a\x45\xdf\xa3webm audio', 'binary').toString('base64');
 
-function setup(fetch = async () => ({ ok: true, json: async () => ({ result: 12345, error: null }) })) {
+function response(result, error = null) {
+  return { ok: true, json: async () => ({ result, error }) };
+}
+function setup(fetch = async (_, options) => {
+  const { action } = JSON.parse(options.body);
+  if (action === 'canAddNotesWithErrorDetail') return response([{ canAdd: true }]);
+  if (action === 'guiEditNote') return response(null);
+  assert.equal(action, 'addNote');
+  return response(12345);
+}, storage = {}) {
   const calls = [];
   const timers = new Map();
   let id = 0;
   const context = {
+    browser: { storage: { local: {
+      async get(key) { return { [key]: storage[key] }; },
+      async set(values) { Object.assign(storage, values); }
+    } } },
     AbortController, atob, crypto: { randomUUID: () => 'fixture-' + ++id },
     fetch: async (url, options) => { calls.push({ url, options, payload: JSON.parse(options.body) }); return fetch(url, options); },
     setTimeout(fn, delay) { const key = ++id; timers.set(key, { fn, delay }); return key; },
@@ -35,8 +48,9 @@ test('Anki export preserves edited Lapis fields, metadata, escaped HTML and norm
   assert.equal(result.exported, true);
   assert.equal(result.noteId, 12345);
   assert.match(result.warning, /pronunciation unavailable/);
-  assert.equal(calls.length, 1);
-  const { url, options, payload } = calls[0];
+  assert.equal(calls.length, 2);
+  const { url, options, payload } = calls[1];
+  assert.deepEqual(calls[0].payload, { action: 'canAddNotesWithErrorDetail', version: 6, key: 'secret', params: { notes: [payload.params.note] } });
   assert.equal(url, 'http://127.0.0.1:8765');
   assert.equal(options.method, 'POST');
   assert.equal(options.headers['Content-Type'], 'application/json');
@@ -67,7 +81,7 @@ test('Anki export maps optional pronunciation, video audio and picture to separa
   const picture = Buffer.from('jpeg fixture').toString('base64');
   const result = await anki.exportNote({ word: '../hello', videoAudio: webm, picture }, { audio: pronunciation });
   assert.equal('warning' in result, false);
-  const note = calls[0].payload.params.note;
+  const note = calls[1].payload.params.note;
   assert.equal(note.deckName, 'Mining');
   assert.equal(note.modelName, 'Lapis');
   assert.equal('key' in calls[0].payload, false);
@@ -87,7 +101,7 @@ test('Anki exports indexed Wikimedia pronunciation on demand without changing ca
   const audioUrl = 'https://upload.wikimedia.org/wikipedia/commons/transcoded/a/ab/En-us-hello.ogg/En-us-hello.ogg.mp3';
   const result = await anki.exportNote({ word: 'hello', videoAudio: webm }, { audioUrl });
   assert.equal('warning' in result, false);
-  const audio = calls[0].payload.params.note.audio;
+  const audio = calls[1].payload.params.note.audio;
   assert.equal(audio[0].url, audioUrl);
   assert.deepEqual(audio[0].fields, ['ExpressionAudio']);
   assert.equal(audio[1].data, webm);
@@ -102,7 +116,7 @@ test('Anki exports indexed Wikimedia pronunciation on demand without changing ca
 test('Anki export permits missing video capture and safely escapes unmatched sentence text', async () => {
   const { anki, calls } = setup();
   await anki.exportNote({ word: 'word', sentence: '<no match> ` ${x}', videoAudio: '', picture: '' });
-  const note = calls[0].payload.params.note;
+  const note = calls[1].payload.params.note;
   assert.equal(note.fields.Sentence, '&lt;no match&gt; &#96; &#36;{x}');
   assert.equal('audio' in note, false);
   assert.equal('picture' in note, false);
@@ -167,9 +181,54 @@ test('AnkiConnect API, HTTP, malformed JSON/envelope and network failures never 
     assert.equal(timers.size, 0);
   }
   for (const result of [null, '123', 0, -1, 1.5]) {
-    const { anki } = setup(async () => ({ ok: true, json: async () => ({ result, error: null }) }));
+    const { anki } = setup(async (_, options) => response(JSON.parse(options.body).action === 'addNote' ? result : [{ canAdd: true }]));
     await assert.rejects(anki.exportNote({ word: 'word' }), /Invalid note id/);
   }
+});
+
+test('Anki rejects duplicates and malformed checks before sending media or replacing the saved note', async () => {
+  for (const result of [[{ canAdd: false, error: 'duplicate note' }], [], null, [false], [{ canAdd: 'yes' }]]) {
+    const storage = { subplayerLastNoteId: 789 };
+    const { anki, calls } = setup(async () => response(result), storage);
+    await assert.rejects(anki.exportNote({ word: 'hello', videoAudio: webm, picture: 'YWJj' }), /duplicate note|Invalid duplicate check/);
+    assert.equal(calls.length, 1);
+    const [note] = calls[0].payload.params.notes;
+    assert.equal(note.fields.Expression, 'hello');
+    assert.equal('audio' in note || 'picture' in note, false);
+    assert.equal(storage.subplayerLastNoteId, 789);
+  }
+});
+
+test('Anki exports a clickable escaped timestamp and edits the saved note after restart', async () => {
+  const storage = {};
+  const { anki, calls } = setup(undefined, storage);
+  await anki.exportNote({ word: 'hello', url: 'https://example.com/watch?v=abc&t=21s' });
+  assert.equal(calls[1].payload.params.note.fields.MiscInfo, '<div><a href="https://example.com/watch?v=abc&amp;t=21s">https://example.com/watch?v=abc&amp;t=21s</a></div>');
+  assert.deepEqual(storage, { subplayerLastNoteId: 12345 });
+  const restarted = setup(undefined, storage);
+  const result = await restarted.anki.editLast({ ankiKey: 'secret' });
+  assert.equal(result.opened, true);
+  assert.equal(result.noteId, 12345);
+  assert.deepEqual(restarted.calls.map(call => call.payload), [{ action: 'guiEditNote', version: 6, key: 'secret', params: { note: 12345 } }]);
+});
+
+test('Edit last refuses missing or invalid IDs and surfaces Anki errors', async () => {
+  for (const subplayerLastNoteId of [undefined, '123', -1, 0, 1.2]) {
+    const { anki, calls } = setup(undefined, { subplayerLastNoteId });
+    await assert.rejects(anki.editLast(), /No previous/);
+    assert.equal(calls.length, 0);
+  }
+  const { anki } = setup(async () => response(null, 'note not found'), { subplayerLastNoteId: 55 });
+  await assert.rejects(anki.editLast(), /AnkiConnect: note not found/);
+});
+
+test('Storage failure does not turn a successful export into a retry or edit an older note', async () => {
+  const { anki, calls } = setup(undefined, Object.freeze({ subplayerLastNoteId: 77 }));
+  const result = await anki.exportNote({ word: 'hello' });
+  assert.equal(result.exported, true);
+  assert.match(result.warning, /Could not save/);
+  await anki.editLast();
+  assert.deepEqual(calls.at(-1).payload.params, { note: 12345 });
 });
 
 test('AnkiConnect aborts requests at the timeout and clears the timer', async () => {

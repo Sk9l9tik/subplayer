@@ -6,7 +6,10 @@ const vm = require('node:vm');
 function setup(lookup = async () => ({ definition: 'test' }), exportNote = async () => ({ exported: true }), settings = {}) {
   let listener, onChanged;
   const browser = {
-    runtime: { id: 'subplayer@enghelper.local', onMessage: { addListener(fn) { listener = fn; } }, onConnect: { addListener() {} } },
+    runtime: { id: require('../extension/manifest.json').browser_specific_settings.gecko.id,
+      getURL: path => 'moz-extension://test/' + path,
+      onInstalled: { addListener(fn) { browser.installed = fn; } },
+      onMessage: { addListener(fn) { listener = fn; } }, onConnect: { addListener() {} } },
     storage: { local: { get: async () => ({ enghelperSettings: settings }) }, onChanged: { addListener(fn) { onChanged = fn; } } },
     commands: { onCommand: { addListener(fn) { browser.command = fn; } } },
     browserAction: { openPopup: async () => { browser.popupOpened = true; } }
@@ -24,13 +27,23 @@ function setup(lookup = async () => ({ definition: 'test' }), exportNote = async
   return send;
 }
 
-test('menu shortcuts open the toolbar popup without a video tab', async () => {
-  const { commands } = require('../extension/manifest.json');
-  assert.equal(commands._execute_browser_action.suggested_key.default, 'Alt+Shift+M');
-  assert.equal(commands['open-menu'].suggested_key.default, 'Alt+M');
+test('Guide opens on installation but not on extension or browser updates', async () => {
   const { browser } = setup();
-  await browser.command('open-menu');
-  assert.equal(browser.popupOpened, true);
+  const opened = [];
+  browser.tabs = { create: async ({ url }) => opened.push(url) };
+  for (const reason of ['install', 'update', 'browser_update']) await browser.installed({ reason });
+  assert.deepEqual(opened, ['moz-extension://test/guide.html']);
+});
+
+test('menu avoids Alt+M and position reset targets the active tab', async () => {
+  const { commands } = require('../extension/manifest.json');
+  assert.equal(commands._execute_browser_action.suggested_key.default, 'Ctrl+Shift+8');
+  assert.equal(commands['reset-position'].suggested_key.default, 'Ctrl+Shift+9');
+  const { browser } = setup();
+  const sent = [];
+  browser.tabs = { query: async () => [{ id: 7 }], sendMessage: async (id, message) => sent.push([id, message.action]) };
+  await browser.command('reset-position');
+  assert.deepEqual(sent, [[7, 'resetPosition']]);
 });
 
 test('background bounds JS concurrency, rejects foreign senders and reports errors', async () => {
@@ -53,6 +66,28 @@ test('background forwards audio and screenshot exports to JS without native mess
   const request = { action: 'export', word: 'hello', videoAudio: 'A'.repeat(650 * 1024), picture: 'A'.repeat(700 * 1024) };
   assert.equal((await send(request)).ok, true);
   assert.deepEqual(forwarded, request);
+});
+
+test('prefetch warms only local contextual entries and refreshes on dictionary changes', async () => {
+  const send = setup(() => assert.fail('speculative remote lookup'));
+  const calls = [];
+  send.dictionary.lookup = async word => { calls.push(word); return { word }; };
+  const sentence = 'Hello world';
+  const warm = { action: 'prefetch', words: ['Hello', 'world'], sentence };
+  assert.equal((await send(warm)).ok, true);
+  await send({ action: 'lookupPreview', word: 'Hello', sentence });
+  assert.deepEqual(calls, ['Hello', 'world']);
+  send.changed({ dictionaryRevision: {} });
+  await send({ action: 'lookupPreview', word: 'Hello', sentence });
+  assert.deepEqual(calls, ['Hello', 'world', 'Hello']);
+  assert.equal((await send({ ...warm, words: Array(17).fill('over') })).ok, false);
+});
+
+test('editLast opens the saved note without a lookup or a second export', async () => {
+  const send = setup(() => assert.fail(), () => assert.fail());
+  send.anki.editLast = async () => ({ noteId: 99, opened: true });
+  const response = await send({ action: 'editLast' });
+  assert.equal(response.result.noteId, 99);
 });
 
 test('background returns local lookup preview without waiting for remote lookup', async () => {
@@ -202,4 +237,21 @@ test('service checks skip unconfigured APIs and retain independent Anki and stre
   assert.match(result.warning, /Anki unavailable; Translation API: quota exceeded/);
   assert.equal((await send({ action: 'status', checkTranslation: 'yes' })).ok, false);
   assert.equal((await send({ action: 'status', translationSettings: [] })).ok, false);
+});
+
+test('shortcut sends one explicit state across frames and recovers after a failed request', async () => {
+  const { browser } = setup();
+  let fail = true;
+  const frames = [true, false];
+  browser.tabs = { query: async () => [{ id: 7 }], sendMessage: async (_, message) => {
+    if (fail) throw new Error('Tab reloading');
+    if (message.action === 'toggle') frames.fill(message.enabled);
+    return { ok: true, enabled: frames[0] };
+  } };
+  await browser.command('toggle-subtitles');
+  fail = false;
+  await Promise.all([browser.command('toggle-subtitles'), browser.command('toggle-subtitles')]);
+  assert.deepEqual(frames, [false, false]);
+  await browser.command('toggle-subtitles');
+  assert.deepEqual(frames, [true, true]);
 });

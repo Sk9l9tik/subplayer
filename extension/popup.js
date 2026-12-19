@@ -18,15 +18,28 @@
   const SITES_KEY = "subtitleAppearanceSites";
   const LANGUAGE_KEY = "settingsLanguage";
   let hostname = "";
-  let siteProfiles = {};
+  const FULL = 'subtitleAppearanceFullscreen';
+  const FULL_SITES = 'subtitleAppearanceFullscreenSites';
+  const PRESETS = 'subtitleAppearancePresets';
+  const profileKeys = [KEY, SITES_KEY, FULL, FULL_SITES, PRESETS, 'subtitlePositions'];
+  let profiles = {};
   let language = "en";
   const siteScope = document.getElementById("site-appearance");
   const siteLabel = document.getElementById("appearance-site");
   const translations = {
+    'Edit mode': 'Режим оформления', 'Regular': 'Обычный', 'Fullscreen': 'Полноэкранный',
+    'Word highlight': 'Выделение слова', 'Phrase highlight': 'Выделение фразы',
+    'Presets & backup': 'Пресеты и резервная копия', 'Preset name': 'Название пресета',
+    'Save preset': 'Сохранить пресет', 'Saved presets': 'Сохранённые пресеты', 'Apply': 'Применить', 'Delete': 'Удалить',
+    'Enter a preset name': 'Введите название пресета', 'Replace this preset?': 'Заменить этот пресет?',
+    'Delete this preset?': 'Удалить этот пресет?', 'Export JSON': 'Экспорт JSON', 'Import JSON': 'Импорт JSON',
+    'Appearance only, including presets, site names and positions.': 'Только оформление, включая пресеты, имена сайтов и позиции.',
+    'Replace all appearance settings, presets and positions?': 'Заменить всё оформление, пресеты и позиции?',
+    'Invalid appearance file': 'Неверный файл оформления', 'Could not export appearance': 'Не удалось экспортировать оформление',
     "Automatic (site subtitles)": "Автоматически (субтитры сайта)", "Error": "Ошибка", "Warning": "Предупреждение",
     "Choose color": "Выбрать цвет", "Color picker": "Палитра", "Hue": "Оттенок", "Saturation and brightness": "Насыщенность и яркость",
     "Could not save language": "Не удалось сохранить язык", "Enter a valid value.": "Введите допустимое значение.", "Value is outside the supported range.": "Значение вне допустимого диапазона.", "Subtitle Font Family must be 120 characters or fewer.": "Название шрифта должно содержать не более 120 символов.", "Unavailable on this page. Open a regular webpage and try again.": "Недоступно на этой странице. Откройте обычную веб-страницу и попробуйте снова.", "No active tab is available.": "Нет активной вкладки.", "No video player responded.": "Видеоплеер не ответил.",
-    "Settings": "Настройки", "Subtitle appearance": "Внешний вид субтитров", "Dictionary, translation & Anki / Словари, перевод и Anki": "Словари, перевод и Anki", "Language": "Язык", "Settings language": "Язык настроек", "Save appearance for this website": "Сохранять оформление для этого сайта", "Site-specific appearance enabled": "Индивидуальное оформление включено", "Using global appearance": "Используется общее оформление", "No website available; site-specific appearance is unavailable.": "Сайт недоступен; индивидуальное оформление недоступно.", "APPEARANCE": "ВНЕШНИЙ ВИД", "LIVE PREVIEW": "ПРЕДПРОСМОТР", "SAMPLE CAPTION": "ПРИМЕР СУБТИТРОВ", "Changes update as you edit": "Изменения применяются сразу", "Player actions": "Действия плеера", "Toggle subtitles": "Включить/выключить субтитры", "Player controls": "Настройки плеера", "MAKE IT YOURS": "НАСТРОЙТЕ ПОД СЕБЯ", "Appearance": "Внешний вид", "Reset": "Сбросить", "Second subtitles appear only when the site exposes that language. No automatic translation.": "Вторые субтитры доступны, только если сайт предоставляет этот язык. Автоматического перевода нет.",
+    "Settings": "Настройки", "Subtitle appearance": "Внешний вид субтитров", "Dictionary, translation & Anki / Словари, перевод и Anki": "Словари, перевод и Anki", "Language": "Язык", "Settings language": "Язык настроек", "Save appearance for this website": "Сохранять оформление для этого сайта", "Site-specific appearance enabled": "Индивидуальное оформление включено", "Using global appearance": "Используется общее оформление", "No website available; site-specific appearance is unavailable.": "Сайт недоступен; индивидуальное оформление недоступно.", "APPEARANCE": "ВНЕШНИЙ ВИД", "LIVE PREVIEW": "ПРЕДПРОСМОТР", "SAMPLE CAPTION": "ПРИМЕР СУБТИТРОВ", "Changes update as you edit": "Изменения применяются сразу", "Player actions": "Действия плеера", "Toggle subtitles": "Включить/выключить субтитры", "Player controls": "Настройки плеера", "MAKE IT YOURS": "НАСТРОЙТЕ ПОД СЕБЯ", "Appearance": "Внешний вид", "Reset": "Сбросить", "Restore subtitle position": "Вернуть позицию субтитров", "Second subtitles appear only when the site exposes that language. No automatic translation.": "Вторые субтитры доступны, только если сайт предоставляет этот язык. Автоматического перевода нет.",
     "Languages": "Языки", "Styling and Hover": "Стиль и наведение", "Layout": "Расположение", "Typography": "Типографика", "Second subtitle appearance": "Внешний вид вторых субтитров", "Second subtitle color": "Цвет вторых субтитров", "Second subtitle outline color": "Цвет обводки вторых субтитров", "Second subtitle outline thickness": "Толщина обводки вторых субтитров", "Second subtitle shadow color": "Цвет тени вторых субтитров", "Second subtitle shadow thickness": "Толщина тени вторых субтитров", "Second subtitle background color": "Цвет фона вторых субтитров", "Second subtitle background opacity": "Непрозрачность фона вторых субтитров", "Second subtitle blur": "Размытие вторых субтитров", "Second subtitle text alignment": "Выравнивание вторых субтитров", "Second subtitle size": "Размер вторых субтитров", "Second subtitle font thickness": "Толщина шрифта вторых субтитров", "Second subtitle font family": "Шрифт вторых субтитров", "Second subtitle line height": "Высота строки вторых субтитров", "Second subtitle letter spacing": "Межбуквенный интервал вторых субтитров", "Second subtitle italic": "Курсив вторых субтитров", "Second subtitle language": "Второй язык субтитров", "Off": "Выкл.", "Russian": "Русский", "English": "Английский", "Spanish": "Испанский", "French": "Французский", "German": "Немецкий", "Italian": "Итальянский", "Portuguese": "Португальский", "Japanese": "Японский", "Korean": "Корейский", "Chinese": "Китайский", "Ukrainian": "Украинский", "Arabic": "Арабский", "Turkish": "Турецкий", "Polish": "Польский", "Subtitle Color": "Цвет субтитров", "Subtitle Outline Color": "Цвет обводки субтитров", "Subtitle Outline Thickness": "Толщина обводки субтитров", "Subtitle Shadow Color": "Цвет тени субтитров", "Subtitle Shadow Thickness": "Толщина тени субтитров", "Subtitle Background Color": "Цвет фона субтитров", "Subtitle Background Opacity": "Непрозрачность фона субтитров", "Subtitle blur": "Размытие субтитров", "Subtitle Alignment": "Расположение субтитров", "Bottom": "Снизу", "Top": "Сверху", "Subtitle Text Alignment": "Выравнивание текста субтитров", "Left": "Слева", "Center": "По центру", "Right": "Справа", "Subtitle position offset from bottom": "Смещение от нижнего края", "Subtitle position offset from top": "Смещение от верхнего края", "Subtitle left offset": "Смещение слева", "Subtitle right offset": "Смещение справа", "Subtitles Width (%)": "Ширина субтитров (%)", "Subtitle Size": "Размер субтитров", "Subtitle Font Thickness": "Толщина шрифта субтитров", "Subtitle Font Family": "Шрифт субтитров", "Line height": "Высота строки", "Letter spacing": "Межбуквенный интервал", "Italic": "Курсив", "Appearance saved": "Внешний вид сохранён", "Saving…": "Сохранение…", "Saving defaults…": "Сохранение настроек по умолчанию…", "Default appearance saved": "Настройки внешнего вида сброшены", "Appearance controls are unavailable.": "Настройки внешнего вида недоступны.", "Could not save appearance": "Не удалось сохранить внешний вид", "Could not save defaults": "Не удалось сохранить настройки", "Could not load saved appearance": "Не удалось загрузить настройки", "Connecting to this tab…": "Подключение к этой вкладке…", "Sent to the current tab": "Отправлено в текущую вкладку"
   };
   const t = text => language === "ru" ? translations[text] || text : text;
@@ -36,6 +49,8 @@
   const definitions = [
     { group: "Languages", key: "secondaryLanguage", label: "Second subtitle language", type: "select", options: [["off", "Off"], ["auto", "Automatic (site subtitles)"], ["ru", "Russian"], ["en", "English"], ["es", "Spanish"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["pt", "Portuguese"], ["ja", "Japanese"], ["ko", "Korean"], ["zh", "Chinese"], ["uk", "Ukrainian"], ["ar", "Arabic"], ["tr", "Turkish"], ["pl", "Polish"]] },
     { group: "Styling and Hover", key: "color", label: "Subtitle Color", type: "color" },
+    { group: "Styling and Hover", key: "wordColor", label: "Word highlight", type: "color" },
+    { group: "Styling and Hover", key: "phraseColor", label: "Phrase highlight", type: "color" },
     { group: "Styling and Hover", key: "outlineColor", label: "Subtitle Outline Color", type: "color" },
     { group: "Styling and Hover", key: "outlineWidth", label: "Subtitle Outline Thickness", type: "range", min: 0, max: 5, step: 0.1 },
     { group: "Styling and Hover", key: "shadowColor", label: "Subtitle Shadow Color", type: "color" },
@@ -74,7 +89,14 @@
   ];
   const fields = new Map();
   let settings;
-  let globalSettings;
+  const mode = document.getElementById('profile-mode');
+  const presetName = document.getElementById('preset-name');
+  const presetList = document.getElementById('preset-list');
+  const applyPreset = document.getElementById('apply-preset');
+  const deletePreset = document.getElementById('delete-preset');
+  const fileInput = document.getElementById('appearance-file');
+  const fullscreen = () => mode.value === 'fullscreen';
+  const sitesKey = () => fullscreen() ? FULL_SITES : SITES_KEY;
   let operation = 0;
   let initialized = false;
   let openColorField;
@@ -112,7 +134,7 @@
     for (const [id, text] of [["toggle-subtitles", "Toggle subtitles"], ["player-controls", "Player controls"]]) {
       document.getElementById(id).lastChild.textContent = t(text);
     }
-    for (const [selector, text] of [[".preview-note", "Changes update as you edit"], [".appearance .section-heading .eyebrow", "MAKE IT YOURS"], [".appearance .section-heading h1, .appearance .section-heading h3", "Appearance"], ["#reset", "Reset"], [".appearance-note", "Second subtitles appear only when the site exposes that language. No automatic translation."]]) document.querySelector(selector).textContent = t(text);
+    for (const [selector, text] of [[".preview-note", "Changes update as you edit"], [".appearance .section-heading .eyebrow", "MAKE IT YOURS"], [".appearance .section-heading h1, .appearance .section-heading h3", "Appearance"], ["#reset", "Reset"], ["#reset-position", "Restore subtitle position"], [".appearance-note", "Second subtitles appear only when the site exposes that language. No automatic translation."]]) document.querySelector(selector).textContent = t(text);
     document.querySelector(".options-link").textContent = t("Settings");
     const guide = document.querySelector(".guide-link");
     if (guide) guide.textContent = language === "ru" ? "Руководство" : "Guide";
@@ -131,6 +153,11 @@
       }
     }
     document.querySelector(".preview").setAttribute("aria-label", language === "ru" ? "Предпросмотр субтитров" : "Live subtitle preview");
+    for (const label of document.querySelectorAll('[data-profile-label]')) label.textContent = t(label.dataset.profileLabel);
+    presetName.placeholder = t('Preset name');
+    presetName.setAttribute('aria-label', t('Preset name'));
+    presetList.setAttribute('aria-label', t('Saved presets'));
+    siteScope.nextSibling.textContent = ' ' + t('Save appearance for this website');
     siteScope.setAttribute("aria-label", t("Save appearance for this website"));
     siteLabel.textContent = hostname ? `${t(siteScope.checked ? "Site-specific appearance enabled" : "Using global appearance")}: ${hostname}` : t("No website available; site-specific appearance is unavailable.");
   }
@@ -140,10 +167,23 @@
   });
   function setEnabled(enabled) {
     controls.querySelectorAll("input,select,button").forEach(element => { element.disabled = !enabled; });
+    document.getElementById('profile-tools').disabled = !enabled;
     siteScope.disabled = !enabled || !hostname;
     document.getElementById("reset").disabled = !enabled;
   }
-  function selectedAppearance() { return siteScope.checked && hostname ? siteProfiles[hostname] || globalSettings : globalSettings; }
+  function selectProfile() {
+    siteScope.checked = !!hostname && Object.hasOwn(profiles[sitesKey()] || {}, hostname);
+    settings = api.resolve(profiles, hostname, fullscreen());
+    if (!initialized) render();
+    translateStatic(); display(); updateSecondaryControls();
+  }
+  function showPresets(selected) {
+    const items = profiles[PRESETS] || [];
+    presetList.replaceChildren(...items.map(item => new Option(item.name, item.name)));
+    if (selected) presetList.value = selected;
+    presetList.disabled = applyPreset.disabled = deletePreset.disabled = !items.length;
+    presetName.value = '';
+  }
   function settingValue(source, key) { return key.startsWith("secondaryAppearance.") ? source.secondaryAppearance[key.split(".")[1]] : source[key]; }
   function withSetting(source, key, value) {
     if (!key.startsWith("secondaryAppearance.")) return { ...source, [key]: value };
@@ -158,12 +198,10 @@
     }
   }
   function saveAppearance() {
-    if (siteScope.checked && hostname) {
-      siteProfiles = { ...siteProfiles, [hostname]: settings };
-      return browser.storage.local.set({ [SITES_KEY]: siteProfiles });
-    }
-    globalSettings = settings;
-    return browser.storage.local.set({ [KEY]: settings });
+    const scoped = siteScope.checked && hostname;
+    const key = scoped ? sitesKey() : fullscreen() ? FULL : KEY;
+    profiles[key] = scoped ? { ...profiles[key], [hostname]: settings } : settings;
+    return browser.storage.local.set({ [key]: profiles[key] });
   }
   function controlFor(definition, value) {
     const row = document.createElement("div"); row.className = "field" + (definition.type === "checkbox" ? " toggle" : "");
@@ -317,50 +355,120 @@
     const current = ++operation;
     saveAppearance().then(() => { if (current === operation) report("Appearance saved"); }).catch(error => { if (current === operation) report("Could not save appearance", [": ", error.message || error], "error"); });
   }
+  const toggleButton = document.getElementById("toggle-subtitles");
+  const restorePosition = document.getElementById("reset-position");
+  let toggleRequested = false;
+  function showSubtitleState(response) {
+    if (typeof response?.moved === "boolean") restorePosition.hidden = !response.moved;
+    if (typeof response?.enabled !== "boolean") return;
+    toggleButton.setAttribute("aria-pressed", String(response.enabled));
+    toggleButton.querySelector(".action-icon").textContent = response.enabled ? "◉" : "○";
+  }
   async function action(message, closeOnSuccess) {
     report("Connecting to this tab…");
     try {
       const tabs = await currentTabs();
       if (!tabs.length || tabs[0].id === undefined) throw new Error("No active tab is available.");
+      if (message.action === "toggle") {
+        const tabId = tabs[0].id;
+        try {
+          const state = await browser.tabs.sendMessage(tabId, { action: "subtitleState" });
+          // Older content scripts handle toggle but don't answer subtitleState.
+          if (typeof state?.enabled === "boolean") message.enabled = !state.enabled;
+        } catch (error) {
+          if (!error.message?.includes("Receiving end does not exist")) throw error;
+          // Tabs open before installation may not have the content scripts yet.
+          const [scripts] = browser.runtime.getManifest().content_scripts;
+          for (const file of scripts.js) {
+            try {
+              await browser.tabs.executeScript(tabId, { file, allFrames: scripts.all_frames, matchAboutBlank: scripts.match_about_blank });
+            } catch (error) {
+              // Firefox can't return a module's final function assignment to the popup.
+              if (!error.message?.includes("non-structured-clonable")) throw error;
+            }
+          }
+          message.enabled = true;
+        }
+      }
       const response = await browser.tabs.sendMessage(tabs[0].id, message);
       if (!response || response.ok !== true) throw new Error(response && response.error || "No video player responded.");
-      if (message.action === "toggle" && typeof response.enabled === "boolean") {
-        const button = document.getElementById("toggle-subtitles");
-        button.setAttribute("aria-pressed", String(response.enabled));
-        button.querySelector(".action-icon").textContent = response.enabled ? "◉" : "○";
-      }
+      showSubtitleState(response);
       report("Sent to the current tab");
       if (closeOnSuccess && !embedded) window.close();
     } catch (error) { report("Unavailable on this page. Open a regular webpage and try again.", [" (", t(error.message || String(error)), ")"], "warning"); }
   }
-  document.getElementById("toggle-subtitles").addEventListener("click", () => action({ action: "toggle" }, false));
-  document.getElementById("player-controls").addEventListener("click", () => action({ action: "settings", open: true }, true));
-  siteScope.addEventListener("change", () => {
-    if (!initialized || !hostname) return;
-    const current = ++operation;
-    if (siteScope.checked) {
-      settings = api.normalize(siteProfiles[hostname] || globalSettings);
-      siteProfiles = { ...siteProfiles, [hostname]: settings };
-    } else {
-      siteProfiles = { ...siteProfiles };
-      delete siteProfiles[hostname];
-      settings = api.normalize(globalSettings);
-    }
-    display(); updateSecondaryControls(); translateStatic(); report("Saving…");
-    browser.storage.local.set({ [SITES_KEY]: siteProfiles }).then(() => { if (current === operation) report("Appearance saved"); }).catch(error => { if (current === operation) report("Could not save appearance", [": ", error.message || error], "error"); });
+  toggleButton.addEventListener("click", async () => {
+    toggleRequested = true;
+    toggleButton.disabled = true;
+    try { await action({ action: "toggle" }, false); }
+    finally { toggleButton.disabled = false; }
   });
-  document.getElementById("reset").addEventListener("click", () => {
-    if (!initialized) return;
-    const current = ++operation;
-    report("Saving defaults…");
-    settings = api.normalize(api.defaults); display(); updateSecondaryControls();
-    if (siteScope.checked && hostname) {
-      siteProfiles = { ...siteProfiles, [hostname]: settings };
-      browser.storage.local.set({ [SITES_KEY]: siteProfiles }).then(() => { if (current === operation) report("Default appearance saved"); }).catch(error => { if (current === operation) report("Could not save defaults", [": ", error.message || error], "error"); });
-    } else {
-      globalSettings = settings;
-      browser.storage.local.set({ [KEY]: settings }).then(() => { if (current === operation) report("Default appearance saved"); }).catch(error => { if (current === operation) report("Could not save defaults", [": ", error.message || error], "error"); });
+  restorePosition.addEventListener("click", () => action({ action: "resetPosition" }, false));
+  document.getElementById("player-controls").addEventListener("click", () => action({ action: "settings", open: true }, true));
+  async function persist(values, selected) {
+    setEnabled(false);
+    report('Saving…');
+    ++operation;
+    try {
+      await browser.storage.local.set(values);
+      Object.assign(profiles, values);
+      if (values[PRESETS]) showPresets(selected);
+      if (values.subtitlePositions) restorePosition.hidden = !Object.hasOwn(values.subtitlePositions, hostname);
+      report('Appearance saved');
+    } catch (error) {
+      report('Could not save appearance', [': ', error.message], 'error');
+    } finally {
+      selectProfile(); setEnabled(true);
     }
+  }
+  mode.addEventListener('change', selectProfile);
+  siteScope.addEventListener('change', () => {
+    const key = sitesKey();
+    const sites = { ...profiles[key] };
+    if (siteScope.checked) sites[hostname] = settings;
+    else delete sites[hostname];
+    persist({ [key]: sites });
+  });
+  function applyProfile(value) {
+    const key = sitesKey();
+    if (siteScope.checked) persist({ [key]: { ...profiles[key], [hostname]: value } });
+    else persist({ [fullscreen() ? FULL : KEY]: value });
+  }
+  document.getElementById('reset').addEventListener('click', () => applyProfile(api.normalize(api.defaults)));
+  document.getElementById('save-preset').addEventListener('click', () => {
+    const name = presetName.value.trim();
+    if (!name) return report('Enter a preset name', [], 'warning');
+    const items = profiles[PRESETS] || [];
+    if (items.some(item => item.name === name) && !confirm(t('Replace this preset?'))) return;
+    persist({ [PRESETS]: [...items.filter(item => item.name !== name), { name, settings }] }, name);
+  });
+  applyPreset.addEventListener('click', () => applyProfile(profiles[PRESETS][presetList.selectedIndex].settings));
+  deletePreset.addEventListener('click', () => {
+    if (confirm(t('Delete this preset?'))) persist({ [PRESETS]: profiles[PRESETS].filter(item => item.name !== presetList.value) });
+  });
+  document.getElementById('export-appearance').addEventListener('click', async () => {
+    try {
+      const data = api.backup(await browser.storage.local.get(profileKeys));
+      const blob = new Blob([JSON.stringify({ format: 'subplayer-appearance-v1', data })], { type: 'application/json' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'subplayer-appearance.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (_) { report('Could not export appearance', [], 'error'); }
+  });
+  document.getElementById('import-appearance').addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+    fileInput.value = '';
+    try {
+      if (file.size > 8 * 1024 * 1024) throw new Error();
+      const backup = JSON.parse(await file.text());
+      if (backup.format !== 'subplayer-appearance-v1') throw new Error();
+      const data = api.backup(backup.data, true);
+      if (confirm(t('Replace all appearance settings, presets and positions?'))) persist(data);
+    } catch (_) { report('Invalid appearance file', [], 'error'); }
   });
   function changedControl(event) {
     const id = event.target.id.replace("appearance-", "").replace(/-value$/, "");
@@ -399,13 +507,16 @@
   setEnabled(false);
   if (!api || !browser.storage || !browser.storage.local) { report("Appearance controls are unavailable.", [], "error"); return; }
   const activeTab = browser.tabs ? currentTabs().catch(() => []) : Promise.resolve([]);
-  Promise.all([browser.storage.local.get([KEY, SITES_KEY, LANGUAGE_KEY]), activeTab]).then(([result, tabs]) => {
+  if (sourceTab || !toggleButton.closest("[hidden]")) activeTab.then(async ([tab]) => {
+    if (tab?.id === undefined) return;
+    const response = await browser.tabs.sendMessage(tab.id, { action: "subtitleState" });
+    if (!toggleRequested) showSubtitleState(response);
+  }).catch(() => {});
+  Promise.all([browser.storage.local.get([...profileKeys, LANGUAGE_KEY]), activeTab]).then(([result, tabs]) => {
     try { hostname = new URL(tabs[0] && tabs[0].url).hostname.toLowerCase().replace(/\.$/, ""); } catch (_) { hostname = ""; }
     language = result[LANGUAGE_KEY] === "ru" ? "ru" : "en";
     if (tabs[0]?.id !== undefined) document.querySelector(".options-link").href = "options.html?tab=" + tabs[0].id;
-    globalSettings = api.normalize(result[KEY] || api.defaults);
-    siteProfiles = result[SITES_KEY] && typeof result[SITES_KEY] === "object" ? result[SITES_KEY] : {};
-    siteScope.checked = !!(hostname && Object.prototype.hasOwnProperty.call(siteProfiles, hostname));
-    settings = api.normalize(selectedAppearance()); initialized = true; render(); translateStatic(); display(); setEnabled(true);
+    profiles = { ...result };
+    selectProfile(); showPresets(); initialized = true; setEnabled(true);
   }).catch(error => { report("Could not load saved appearance", [": ", error.message || error], "error"); });
 })();

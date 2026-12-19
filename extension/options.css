@@ -765,3 +765,11 @@ button:disabled {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 }
+
+.appearance-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.appearance-actions .reset { max-width: 46%; flex-shrink: 0; }
+#profile-tools { margin: 10px 0; padding: 0; border: 0; min-width: 0; }
+#profile-tools summary { cursor: pointer; font-weight: 600; margin-top: 10px; }
+#profile-tools [hidden] { display: none; }
+#profile-tools div { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+#profile-tools input, #profile-tools select { flex: 1; min-width: 0; width: 100%; }

@@ -4,6 +4,8 @@
   const defaults = Object.freeze({
     color: '#ffffff',
     size: 34,
+    wordColor: '#aaa32c',
+    phraseColor: '#3886ce',
     weight: 400,
     outlineColor: '#000000',
     outlineWidth: 0,
@@ -14,12 +16,12 @@
     fontFamily: 'system-ui, sans-serif',
     blur: false,
     alignment: 'bottom',
-    textAlignment: 'center',
+    textAlignment: 'left',
     bottomOffset: 95,
     topOffset: 0,
     leftOffset: 0,
     rightOffset: 0,
-    width: 94,
+    width: 60,
     lineHeight: 1,
     letterSpacing: 0,
     italic: false,
@@ -45,6 +47,8 @@
 
   const rules = {
     color: { type: 'color' },
+    wordColor: { type: 'color' },
+    phraseColor: { type: 'color' },
     size: { min: 8, max: 96, step: 1 },
     weight: { min: 100, max: 900, step: 100 },
     outlineColor: { type: 'color' },
@@ -137,6 +141,8 @@
   function apply(element, settings) {
     const value = normalize(settings);
     const style = element.style;
+    style.setProperty('--word-highlight', value.wordColor);
+    style.setProperty('--phrase-highlight', value.phraseColor);
     style.color = value.color;
     style.fontSize = value.size + 'px';
     style.fontWeight = String(value.weight);
@@ -178,6 +184,56 @@
     style.setProperty('--subtitle-blur', (value.blur ? 6 : 0) + 'px');
   }
 
-  root.SubplayerAppearance = { defaults: defaults, normalize: normalize, apply: apply, applySecondary: applySecondary };
+  function resolve(storage, hostname, fullscreen) {
+    const site = profiles => profiles && hostname && Object.hasOwn(profiles, hostname) && profiles[hostname];
+    return normalize((fullscreen && (site(storage.subtitleAppearanceFullscreenSites) || storage.subtitleAppearanceFullscreen)) ||
+      site(storage.subtitleAppearanceSites) || storage.subtitleAppearance);
+  }
+
+  // Project only appearance data, never arbitrary storage or imported fields.
+  function backup(storage, importing = false) {
+    function check(condition) {
+      if (!condition) throw new Error('Invalid Subplayer appearance backup');
+    }
+    function profile(value) {
+      const clean = normalize(value);
+      if (importing) {
+        for (const key of Object.keys(clean)) {
+          if (key === 'secondaryAppearance') {
+            for (const subkey of Object.keys(clean[key])) check(value?.[key]?.[subkey] === clean[key][subkey]);
+          } else check(value?.[key] === clean[key]);
+        }
+      }
+      return clean;
+    }
+    function sites(values, convert) {
+      if (!importing && !values) return {};
+      check(values && typeof values === 'object' && !Array.isArray(values));
+      return Object.fromEntries(Object.entries(values).map(([host, value]) => {
+        check(host.length <= 253 && /^[a-z0-9._:\[\]-]+$/.test(host) && host !== '__proto__');
+        return [host, convert(value)];
+      }));
+    }
+    const names = new Set();
+    const presets = storage.subtitleAppearancePresets ?? (importing ? null : []);
+    check(Array.isArray(presets));
+    return {
+      subtitleAppearance: profile(storage.subtitleAppearance),
+      subtitleAppearanceSites: sites(storage.subtitleAppearanceSites, profile),
+      subtitleAppearanceFullscreen: storage.subtitleAppearanceFullscreen == null ? null : profile(storage.subtitleAppearanceFullscreen),
+      subtitleAppearanceFullscreenSites: sites(storage.subtitleAppearanceFullscreenSites, profile),
+      subtitleAppearancePresets: presets.map(({ name, settings }) => {
+        check(typeof name === 'string' && name.trim() && name.length <= 64 && !names.has(name));
+        names.add(name);
+        return { name, settings: profile(settings) };
+      }),
+      subtitlePositions: sites(storage.subtitlePositions, ({ x, y }) => {
+        check([x, y].every(n => Number.isFinite(n) && Math.abs(n) <= 1));
+        return { x, y };
+      })
+    };
+  }
+
+  root.SubplayerAppearance = { defaults, normalize, apply, applySecondary, resolve, backup };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.SubplayerAppearance;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

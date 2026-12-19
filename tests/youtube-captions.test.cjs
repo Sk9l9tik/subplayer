@@ -44,7 +44,7 @@ async function launch(loadScripts = true, url = 'https://www.youtube.com/watch?v
 }
 
 async function loadExtension(page) {
-  for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+  for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
 }
 
 const json3 = events => JSON.stringify({ events });
@@ -329,5 +329,37 @@ test('YouTube responses are invalidated by newer tracks, navigation, and disposa
     await page.waitForTimeout(0);
     const afterDispose = await page.evaluate(() => document.querySelector('video').__subplayerState.captionSource.getSelectedCues());
     assert.deepEqual(afterDispose, []);
+  } finally { await browser.close(); }
+});
+
+test('YouTube English auto captions override a translated DOM and follow a switch to Russian', async () => {
+  const { browser, page } = await launch();
+  try {
+    await page.evaluate(() => {
+      const player = document.querySelector('.html5-video-player');
+      player.insertAdjacentHTML('beforeend', `<div class="ytp-menuitem"><span class="ytp-menuitem-label">Субтитры</span><span class="ytp-menuitem-content">Английский (создано автоматически)</span></div>
+        <span class="ytp-caption-segment">Русский перевод</span>`);
+      window.fetch = async url => ({ ok: true, headers: new Headers(), text: async () =>
+        `<transcript><text start="0" dur="5">${url.includes('tlang=ru') ? 'Русский перевод' : 'Original English'}</text></transcript>` });
+      const url = 'https://www.youtube.com/api/timedtext?v=sFck88rcl4s&lang=en&kind=asr';
+      window.emitTimedText(url);
+      window.emitTimedText(url + '&tlang=ru');
+    });
+    const read = () => page.evaluate(async () => {
+      const state = document.querySelector('video').__subplayerState;
+      await state.captionSource.whenCuesReady();
+      return [state.caption.textContent, state.captionSource.getSelectedCues()[0]?.text];
+    });
+    assert.deepEqual(await read(), ['Original English', 'Original English']);
+    await page.evaluate(() => {
+      const video = document.querySelector('video');
+      const cue = { startTime: 0, endTime: 5, text: 'Русский перевод' };
+      const russian = Object.assign(new EventTarget(), { kind: 'captions', language: 'ru', mode: 'showing', cues: [cue], activeCues: [cue] });
+      Object.defineProperty(video, 'textTracks', { value: [russian] });
+      video.dispatchEvent(new Event('timeupdate'));
+    });
+    assert.deepEqual(await read(), ['Original English', 'Original English']);
+    await page.locator('.ytp-menuitem-content').evaluate(el => { el.textContent = 'Русский'; });
+    assert.deepEqual(await read(), ['Русский перевод', 'Русский перевод']);
   } finally { await browser.close(); }
 });

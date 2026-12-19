@@ -5,3 +5,10 @@
 .guide-link{color:#ff92bc;margin-left:auto;margin-right:16px;text-underline-offset:3px}
 html.embedded,html.embedded body{width:100%;min-width:0;max-width:none;max-height:none;overflow:visible}html.embedded .topbar{display:none}html.embedded main{padding:0 8px}.topbar .options-link{padding:7px 12px;border:1px solid #48444d;border-radius:5px;color:#f3f1f4;text-decoration:none}.topbar .options-link:focus-visible{outline:2px solid #ed4f8b;outline-offset:2px}
 .color-field{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:8px}.color-field>label{margin:0}.color-field>.field-control{min-width:0;padding:4px 6px}.color-field>.field-control .color-hex{width:64px}
+
+.appearance-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.appearance-actions .reset { max-width: 46%; flex-shrink: 0; }
+#profile-tools { margin: 10px 0; padding: 0; border: 0; min-width: 0; }
+#profile-tools summary { cursor: pointer; font-weight: 600; margin-top: 10px; }
+#profile-tools div { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+#profile-tools input, #profile-tools select { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid #49444d; border-radius: 4px; background: #211f24; color: inherit; font: inherit; }

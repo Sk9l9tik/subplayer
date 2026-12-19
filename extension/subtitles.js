@@ -169,6 +169,16 @@
         text += cue.text;
         return { from: from, to: text.length, cue: cue };
       });
+      // Paired dots mark a split cue; a lowercase continuation also signals unfinished speech.
+      const continuations = new Set();
+      for (let i = 1; i < pieces.length; i++) {
+        const previous = pieces[i - 1], next = pieces[i];
+        const tail = /(?:\.{3,}|…+)$/.exec(previous.cue.text);
+        const head = /^(?:\.{3,}|…+)/.exec(next.cue.text);
+        if (!tail || (!head && !/^\p{Ll}/u.test(next.cue.text))) continue;
+        continuations.add(previous.from + tail.index);
+        if (head) continuations.add(next.from);
+      }
       let pieceIndex = 0;
       function add(from, to) {
         const selected = text.slice(from, to).trim();
@@ -197,6 +207,7 @@
       const punctuation = /[.!?…。！？]+["'”’)}\]]*/g;
       let match;
       while ((match = punctuation.exec(text))) {
+        if (continuations.has(match.index)) continue;
         const after = match.index + match[0].length;
         if (after < text.length && !/\s/.test(text[after]) && !/[。！？]/.test(match[0])) continue;
         if (match[0][0] === '.') {

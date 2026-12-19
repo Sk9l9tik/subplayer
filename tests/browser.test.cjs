@@ -19,10 +19,7 @@ test('manual subtitle switch appears for ambiguous native tracks and cycles sele
       const list = Object.assign(new EventTarget(), { 0: tracks[0], 1: tracks[1], length: 2 });
       Object.defineProperty(document.querySelector('video'), 'textTracks', { value: list });
     });
-    await page.addScriptTag({ path: 'extension/subtitles.js' });
-    await page.addScriptTag({ path: 'extension/captions.js' });
-    await page.addScriptTag({ path: 'extension/appearance.js' });
-    await page.addScriptTag({ path: 'extension/content.js' });
+    for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
     await page.keyboard.press('Alt+Shift+O');
     const switchButton = page.getByRole('button', { name: 'Switch subtitle track (English)', exact: true });
     await switchButton.waitFor();
@@ -51,10 +48,7 @@ test('imported subtitle delay and returning to site captions stay local to each 
         Object.defineProperty(video, 'textTracks', { value: list });
       });
     });
-    await page.addScriptTag({ path: 'extension/subtitles.js' });
-    await page.addScriptTag({ path: 'extension/captions.js' });
-    await page.addScriptTag({ path: 'extension/appearance.js' });
-    await page.addScriptTag({ path: 'extension/content.js' });
+    for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
     const picker = page.locator('input[type=file]').first();
     const delay = page.getByLabel('Subtitle delay (seconds)', { exact: true }).first();
     const site = page.getByRole('button', { name: 'Use site captions', exact: true }).first();
@@ -146,7 +140,7 @@ test('initial audio selection targets the clicked sentence and leaves media cont
       video.pause = () => {};
       window.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async request => request.action === 'lookup' ? { ok: true, result: {} } : { ok: true } } };
     });
-    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
     await page.locator('input[type=file]').setInputFiles({ name: 'sentences.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:02,000 --> 00:00:10,000\nFirst sentence. Second sentence.\n') });
     await page.getByRole('button', { name: 'Second', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Second', exact: true }).click();
@@ -205,10 +199,7 @@ test('overlay: import, lookup, export edits, cue transitions, toggle and cleanup
         }
       } };
     });
-    await page.addScriptTag({ path: 'extension/subtitles.js' });
-    await page.addScriptTag({ path: 'extension/captions.js' });
-    await page.addScriptTag({ path: 'extension/appearance.js' });
-    await page.addScriptTag({ path: 'extension/content.js' });
+    for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
     const picker = page.locator('input[type=file]');
     await picker.setInputFiles({ name: 'sample.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:02,000\nHello world\n\n2\n00:00:03,000 --> 00:00:05,000\nAnother line\n') });
     await page.getByRole('button', { name: 'Hello', exact: true }).waitFor();

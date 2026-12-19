@@ -29,7 +29,12 @@
       </ol>
       <h2 id="watch">Playback and shortcuts</h2>
       <ul>
-        <li><kbd>Alt+M</kbd> or <kbd>Alt+Shift+M</kbd> opens the menu. Change subtitle size and position here. Choose <a href="options.html#general">Settings → General</a> for the extension language.</li>
+        <li>Click the Subplayer icon or press <kbd>Ctrl+Shift+8</kbd>. Choose <strong>Player controls</strong> to open the toolbar above the YouTube controls. Choose <strong>Guide</strong> to return here.</li>
+        <li>YouTube captions show up to two lines. In the main player the lower line moves up as new words appear below. Thumbnail previews replace both lines together.</li>
+        <li>Hold <kbd>Alt</kbd> and drag a word. Captions snap to the edges and center of the video. The position is saved for this site. Press <kbd>Ctrl+Shift+9</kbd> to undo the move. The <strong>Restore subtitle position</strong> button appears in Appearance only after you drag. Neither action changes Layout.</li>
+        <li>For a permanent change, use <strong>Appearance → Layout</strong>. By default, the text is left-aligned in a block 60% of the video width, 95 px above the bottom. Check <strong>Save appearance for this website</strong> before editing to keep changes local to this site.</li>
+        <li>Choose <strong>Regular</strong> or <strong>Fullscreen</strong> in Appearance and set separate word and phrase highlight colors. Under <strong>Presets &amp; backup</strong>, name and save styles or transfer appearance settings as JSON. The file includes site names and positions but no API keys.</li>
+        <li>Change the interface language in <a href="options.html#general">Settings → General</a>.</li>
         <li><kbd>Alt+Shift+S</kbd> hides or restores subtitles. Right-click a subtitle for player controls. If imported captions appear a second early, set <strong>Subtitle delay</strong> to 1; if late, use −1.</li>
         <li>To jump between lines, open <a href="options.html#services">Services</a> → <strong>Left and right arrows → Previous / next subtitle</strong>. Save settings and return to the player. Use <kbd>←</kbd> and <kbd>→</kbd> outside text fields.</li>
       </ul>
@@ -41,8 +46,10 @@
       <ol>
         <li>In desktop Anki use <strong>Tools → Add-ons → Get Add-ons</strong> and enter <code>2055492159</code> for AnkiConnect. Restart Anki and leave it open.</li>
         <li>In <a href="options.html#anki">Anki settings</a> enter an existing deck and Lapis-compatible note type (defaults: Mining and Lapis). Add your AnkiConnect key if required and save.</li>
-        <li>Click a word → <strong>+ Anki</strong>. Edit the text, adjust the audio handles and use <strong>Replay segment</strong> to check the cut. If capture is available, press <strong>Record</strong> after each change to the range, then <strong>Export</strong>.</li>
+        <li>Click a word → <strong>+ Anki</strong>. If supported, the selected audio starts recording automatically. Edit the text, adjust the audio handles and use <strong>Replay segment</strong> to check the cut. If capture is available, press <strong>Record</strong> after each change to the range, then <strong>Export</strong>.</li>
       </ol>
+      <p>Open <strong>Preview</strong> to check the screenshot that will be attached. Editing the sentence or word updates the subtitles and underline. In <a href="options.html#anki">Settings → Anki</a>, choose a crop around the subtitles (default) or the full video frame.</p>
+      <p>Subplayer checks for duplicates and includes the video timestamp. From the dictionary, <kbd>Ctrl+Shift+Enter</kbd> exports directly with the current frame when available, without recording video audio. Some players block capture or do not support timestamp links.</p>
       <p><strong>Clicking outside Anki Export, Cancel or Esc discards unsaved edits.</strong></p>
       <h2 id="help">Troubleshooting</h2>
       <details><summary>Shortcuts do not work</summary><p>In Firefox open <code>about:addons</code> → gear menu → Manage Extension Shortcuts. Resolve conflicting combinations. Click inside the player before using the arrows.</p></details>
@@ -64,7 +71,12 @@
       </ol>
       <h2 id="view">Просмотр и горячие клавиши</h2>
       <ul>
-        <li><kbd>Alt+M</kbd> или <kbd>Alt+Shift+M</kbd> открывает меню. Здесь можно изменить размер и положение текста. Язык расширения меняется в разделе <a href="options.html#general">Настройки → Общие</a>.</li>
+        <li>Нажмите значок Subplayer или <kbd>Ctrl+Shift+8</kbd>. Выберите <strong>Настройки плеера</strong> — на YouTube панель откроется над кнопками проигрывателя. Чтобы вернуться сюда, выберите <strong>Руководство</strong>.</li>
+        <li>На YouTube, в том числе в превью, субтитры занимают не больше двух строк. В основном плеере нижняя строка поднимается вверх, а под ней появляется новая. В превью обе строки сменяются вместе.</li>
+        <li>Зажмите <kbd>Alt</kbd> и перетащите слово мышью. Субтитры притягиваются к краям и центру видео. Положение запоминается для этого сайта. Для возврата нажмите <kbd>Ctrl+Shift+9</kbd> или <strong>Вернуть позицию субтитров</strong>. Эта кнопка появляется только после перетаскивания. Настройки расположения при этом не меняются.</li>
+        <li>Чтобы сохранить положение, откройте <strong>Внешний вид → Расположение</strong>. По умолчанию текст выровнен по левому краю блока шириной 60% видео с отступом 95 пикселей снизу. Если изменения нужны только на текущем сайте, сначала отметьте <strong>Сохранять оформление для этого сайта</strong>.</li>
+        <li>В разделе «Внешний вид» выберите обычный или полноэкранный режим и настройте цвета выделения слова и фразы. В разделе <strong>Пресеты и резервная копия</strong> можно сохранить несколько вариантов оформления и перенести настройки через JSON. Файл содержит названия сайтов и позиции субтитров, но не ключи API.</li>
+        <li>Язык интерфейса можно изменить в разделе <a href="options.html#general">Настройки → Общие</a>.</li>
         <li><kbd>Alt+Shift+S</kbd> скрывает или возвращает субтитры. Правая кнопка на субтитрах открывает панель плеера. Если текст из файла появляется на секунду раньше, поставьте <strong>Subtitle delay</strong> равным 1, если позже — −1.</li>
         <li>Для перехода между репликами откройте <a href="options.html#services">Сервисы</a> → <strong>Стрелки влево и вправо → Предыдущий / следующий субтитр</strong>. Сохраните настройки, вернитесь в плеер и нажмите <kbd>←</kbd> или <kbd>→</kbd> вне поля ввода.</li>
       </ul>
@@ -76,8 +88,10 @@
       <ol>
         <li>В настольной Anki откройте <strong>Инструменты → Дополнения → Загрузить дополнения</strong> и введите код AnkiConnect <code>2055492159</code>. Перезапустите Anki и оставьте её открытой.</li>
         <li>В <a href="options.html#anki">настройках Anki</a> укажите существующую колоду и совместимый с Lapis тип записи (по умолчанию Mining и Lapis). Если нужен ключ AnkiConnect, введите его здесь и сохраните настройки.</li>
-        <li>Нажмите слово → <strong>+ Anki</strong>. Проверьте текст, настройте границы звука и прослушайте фрагмент через <strong>Replay segment</strong>. Если захват доступен, после каждого изменения границ нажимайте <strong>Record</strong>. Затем нажмите <strong>Export</strong>.</li>
+        <li>Нажмите слово → <strong>+ Anki</strong>. Если захват доступен, запись звука начнётся автоматически. Проверьте текст, настройте границы звука и прослушайте фрагмент через <strong>Replay segment</strong>. Если захват доступен, после каждого изменения границ нажимайте <strong>Record</strong>. Затем нажмите <strong>Export</strong>.</li>
       </ol>
+      <p>Откройте <strong>Preview</strong>, чтобы увидеть скриншот для карточки. При правке предложения или слова текст и подчёркивание на скриншоте обновятся. В разделе <a href="options.html#anki">Настройки → Anki</a> можно выбрать область вокруг субтитров (по умолчанию) или весь кадр видео.</p>
+      <p>Перед добавлением заметки Subplayer проверяет дубликаты и указывает время в видео. В словаре нажмите <kbd>Ctrl+Shift+Enter</kbd> для экспорта без формы и записи звука. Если доступен текущий кадр, он попадёт в заметку. Не все плееры разрешают захват и переход по ссылке на таймкод.</p>
       <p><strong>Клик вне Anki Export, Cancel или Esc закроет форму без сохранения правок.</strong></p>
       <h2 id="errors">Решение проблем</h2>
       <details><summary>Не работают горячие клавиши</summary><p>В Firefox откройте <code>about:addons</code> → шестерёнка → управление сочетаниями клавиш. Смените конфликтующие комбинации. Перед нажатием стрелок щёлкните внутри плеера.</p></details>

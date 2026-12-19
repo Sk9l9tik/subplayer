@@ -25,7 +25,7 @@
     let binding = null;
     let lastText = null;
     let secondaryLanguage = 'off';
-    let ccOwned = null;
+    let ccOwned = null, pendingCcOff = null;
     let selectedTrack = null;
     let secondaryTrack = null;
     let preferredTrack = '';
@@ -37,7 +37,7 @@
     let forceSuppression = false;
     const domCues = [];
     let domCue = null, lastDomTime = null, domSource = '';
-    let youtubeIdentity = '', youtubeUrl = '', youtubeEntryTime = -1;
+    let youtubeIdentity = '', youtubeLanguage = '', youtubeUrl = '', youtubeEntryTime = -1;
     let youtubeCues = [], youtubeRequest = null, youtubePending = null, youtubeGeneration = 0;
 
     function clearYoutubeCues() {
@@ -53,12 +53,34 @@
       const id = url.searchParams.get('v') || (/^\/(?:embed|shorts)\/([^/]+)/.exec(url.pathname) || [])[1];
       return id ? id + '\n' + (video.currentSrc || video.getAttribute('src') || '') : '';
     }
+    function menuLanguage() {
+      for (const label of binding.player.querySelectorAll('.ytp-menuitem-label')) {
+        if (!/^(?:Субтитры|Subtitles(?:\/CC)?|Captions)$/i.test(label.textContent.trim())) continue;
+        const value = label.closest('.ytp-menuitem')?.querySelector('.ytp-menuitem-content')?.textContent.trim();
+        if (!value) continue;
+        const target = value.split(/→|->/).pop().trim();
+        if (/^(?:Английский|English)(?:\s|$)/i.test(target)) return 'en';
+        if (/^(?:Русский|Russian)(?:\s|$)/i.test(target)) return 'ru';
+        return '';
+      }
+      return youtubeIdentity === currentYoutubeIdentity() ? youtubeLanguage : '';
+    }
+    function timedLanguage(url) {
+      return (url.searchParams.get('tlang') || url.searchParams.get('lang') || '').split(/[-_]/)[0].toLowerCase();
+    }
     function syncYoutube(entries) {
       const identity = currentYoutubeIdentity();
       if (identity !== youtubeIdentity) {
-        clearYoutubeCues(); clearDomCues(); youtubeIdentity = identity;
+        clearYoutubeCues(); clearDomCues(); youtubeIdentity = identity; youtubeLanguage = '';
       }
       if (!identity || !enabled || disposed) return;
+      const language = menuLanguage();
+      if (language !== youtubeLanguage) {
+        youtubeLanguage = language;
+        if (youtubeUrl && language !== timedLanguage(new URL(youtubeUrl))) clearYoutubeCues();
+        clearDomCues();
+        entries = null;
+      }
       const id = identity.split('\n')[0];
       entries = entries || (root.performance ? root.performance.getEntriesByType('resource') : []);
       let latest = null;
@@ -67,6 +89,7 @@
         let url;
         try { url = new URL(entry.name); } catch (_) { return; }
         if (url.origin !== root.location.origin || url.pathname !== '/api/timedtext' || url.searchParams.get('v') !== id) return;
+        if (youtubeLanguage && timedLanguage(url) !== youtubeLanguage) return;
         if (!latest || entry.startTime >= latest.startTime) latest = entry;
       });
       if (!latest) return;
@@ -98,6 +121,7 @@
       }).then(function(text) {
         if (generation !== youtubeGeneration || !enabled || disposed || identity !== currentYoutubeIdentity()) return;
         if (text.length <= 2 * 1024 * 1024) youtubeCues = root.SubplayerSubtitles.parseYoutube(text);
+        if (youtubeCues.length) refreshText();
       }).catch(function() { }).finally(function() {
         root.clearTimeout(timeout);
         if (youtubeRequest === controller) youtubeRequest = null;
@@ -152,13 +176,16 @@
       }
     }
     function cleanupBinding() {
-      clearDomCues(); clearYoutubeCues(); youtubeIdentity = '';
+      clearDomCues(); clearYoutubeCues(); youtubeIdentity = ''; youtubeLanguage = '';
       if (!binding) return;
       binding.listeners.forEach(function(remove) { remove(); });
       binding.observers.forEach(function(observer) { observer.disconnect(); });
       binding.styleRecords.forEach(restoreStyle);
       binding.modes.forEach(restoreMode);
-      if (ccOwned && binding.player && binding.player.contains(ccOwned) && ccOwned.getAttribute('aria-pressed') === 'true') ccOwned.click();
+      if (ccOwned && binding.player && binding.player.contains(ccOwned) && ccOwned.getAttribute('aria-pressed') === 'true') {
+        pendingCcOff = { button: ccOwned, until: Date.now() + 1000 };
+        ccOwned.click();
+      }
       ccOwned = null;
       binding = null;
     }
@@ -253,7 +280,8 @@
       const previousSelected = selectedTrack;
       if (candidates.indexOf(selectedTrack) === -1) selectedTrack = null;
       if (candidates.indexOf(manualTrack) === -1) manualTrack = null;
-      const siteSelected = activeSiteTrack(candidates);
+      const language = candidates.length && currentYoutubeIdentity() && menuLanguage();
+      const siteSelected = language ? candidates.find(track => track.language?.toLowerCase().split(/[-_]/)[0] === language) : activeSiteTrack(candidates);
       const showing = siteSelected ? [] : candidates.filter(function(track) { return track.mode === 'showing' && track !== selectedTrack; });
       siteTrackDetected = !!siteSelected;
       if (siteSelected) { selectedTrack = siteSelected; manualTrack = null; }
@@ -268,6 +296,7 @@
             candidates.find(function(track) { return track.mode === 'disabled' && english(track); }) || candidates[0] || null;
         }
       }
+      if (language && selectedTrack?.language && !siteSelected) selectedTrack = null;
       if (previousSelected !== selectedTrack) clearDomCues();
       if (previousSelected && previousSelected !== selectedTrack) {
         const record = binding.modes.find(function(item) { return item.track === previousSelected; });
@@ -421,11 +450,16 @@
       });
     }
     function maybeEnableYoutube() {
-      if (!binding.player || binding.youtubeAttempted) return;
+      if (!binding.player) return;
       const button = binding.player.querySelector('.ytp-subtitles-button');
-      if (!button) return;
-      binding.youtubeAttempted = true;
-      if (button.getAttribute('aria-pressed') === 'false') {
+      if (!button || binding.youtubeAttempted === button) return;
+      const pressed = button.getAttribute('aria-pressed');
+      if (pressed === null) return;
+      // A fast off/on can arrive before YouTube acknowledges our previous CC click.
+      if (pressed === 'true' && pendingCcOff?.button === button && Date.now() < pendingCcOff.until) return;
+      pendingCcOff = null;
+      binding.youtubeAttempted = button;
+      if (pressed === 'false') {
         button.click();
         ccOwned = button;
       }
@@ -439,7 +473,13 @@
         domSecondary = '';
         if (/^en(?:[-_]|$)/i.test(selectedTrack.language || '')) readDom();
       }
-      const text = loaded ? trackText(selectedTrack) : readDom();
+      let text = loaded ? trackText(selectedTrack) : readDom();
+      // Page translators can replace the visible segments without changing YouTube's CC selection.
+      if (!loaded && youtubeCues.length && /\p{Script=Cyrillic}/u.test(text) &&
+          timedLanguage(new URL(youtubeUrl)) === 'en') {
+        const original = root.SubplayerSubtitles.activeAt(youtubeCues, video.currentTime).map(cue => cue.text).join('\n');
+        if (original) text = original;
+      }
       if (loaded) clearDomCues(); else observeDom(text);
       const secondary = text && text.trim() ? (loaded && secondaryLanguage !== 'auto' ? trackText(secondaryTrack) : domSecondary) : '';
       suppress(forceSuppression || loaded || !!(text && text.trim()));

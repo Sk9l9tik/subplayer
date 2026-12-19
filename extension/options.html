@@ -55,9 +55,23 @@
               <h3 id="appearance-heading">Subtitle appearance</h3>
             </div><button id="reset" class="reset" type="button">Reset</button>
           </div>
-          <label class="site-scope"><input id="site-appearance" type="checkbox"> Save appearance for this
-            website</label>
+          <div class="appearance-actions">
+            <label class="site-scope"><input id="site-appearance" type="checkbox"> Save appearance for this website</label>
+            <button id="reset-position" class="reset" type="button" hidden>Restore subtitle position</button>
+          </div>
           <p id="appearance-site" class="preview-note"></p>
+          <fieldset id="profile-tools" disabled>
+            <div><label for="profile-mode" data-profile-label="Edit mode">Edit mode</label>
+              <select id="profile-mode"><option value="regular" data-profile-label="Regular">Regular</option><option value="fullscreen" data-profile-label="Fullscreen">Fullscreen</option></select></div>
+            <details>
+              <summary data-profile-label="Presets &amp; backup">Presets &amp; backup</summary>
+              <div><input id="preset-name" maxlength="64"><button type="button" class="reset" id="save-preset" data-profile-label="Save preset">Save preset</button></div>
+              <div><select id="preset-list"></select><button type="button" class="reset" id="apply-preset" data-profile-label="Apply">Apply</button><button type="button" class="reset" id="delete-preset" data-profile-label="Delete">Delete</button></div>
+              <p class="preview-note" data-profile-label="Appearance only, including presets, site names and positions.">Appearance only, including presets, site names and positions.</p>
+              <div><button type="button" class="reset" id="export-appearance" data-profile-label="Export JSON">Export JSON</button><button type="button" class="reset" id="import-appearance" data-profile-label="Import JSON">Import JSON</button></div>
+              <input type="file" id="appearance-file" accept=".json,application/json" hidden>
+            </details>
+          </fieldset>
           <p class="appearance-note">Second subtitles appear only when the site exposes that language. No automatic
             translation.</p>
           <div id="controls" aria-live="polite"></div>
@@ -129,6 +143,11 @@
           <input id="anki-model" name="ankiModel" type="text">
           <label for="anki-key" data-i18n="AnkiConnect key">AnkiConnect key</label>
           <input id="anki-key" name="ankiKey" type="password" autocomplete="off" spellcheck="false">
+          <label for="screenshot-mode" data-i18n="Screenshot framing">Screenshot framing</label>
+          <select id="screenshot-mode" name="screenshotMode">
+            <option value="crop" data-i18n="Subtitle crop">Subtitle crop</option>
+            <option value="full" data-i18n="Full video frame">Full video frame</option>
+          </select>
         </section>
 
         <section id="services" aria-labelledby="services-heading" tabindex="-1">

@@ -73,6 +73,7 @@ test('options load and save local settings without inventing an OpenRouter model
     assert.equal(await url.inputValue(), 'https://openrouter.ai/api/v1/chat/completions', 'API URL defaults to OpenRouter');
     assert.equal(await page.getByLabel('Deck').inputValue(), 'My Deck');
     assert.equal(await page.getByLabel('Note type').inputValue(), 'Basic');
+    assert.equal(await page.getByLabel('Screenshot framing').inputValue(), 'crop');
     assert.equal(await page.locator('#dictionary-status').textContent(), 'Starter: 2 entries');
     const privacy = page.locator('#services .help[data-i18n^="The key is stored locally"]');
     assert.match(await privacy.textContent(), /stored locally.*without encryption/i);
@@ -83,11 +84,13 @@ test('options load and save local settings without inventing an OpenRouter model
     await page.locator('#component-mode').selectOption('phrases');
     await page.locator('#word-provider').selectOption('model');
     await page.locator('#arrow-mode').selectOption('subtitles');
+    await page.getByLabel('Screenshot framing').selectOption('full');
     await model.fill('provider/model-choice');
     await page.getByLabel('Deck').fill('Mining');
     await page.getByRole('button', { name: 'Save settings', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'Settings saved.' }).waitFor();
     assert.equal(await page.evaluate(() => window.saved.arrowMode), 'subtitles');
+    assert.equal(await page.evaluate(() => window.saved.screenshotMode), 'full');
     assert.deepEqual(await page.evaluate(() => window.saved.enghelperSettings), {
       componentMode: 'phrases', wordProvider: 'model', translationUrl: 'https://openrouter.ai/api/v1/chat/completions', openRouterKey: 'old-key', openRouterModel: 'provider/model-choice', ankiDeck: 'Mining', ankiModel: 'Basic', ankiKey: 'anki-secret'
     });

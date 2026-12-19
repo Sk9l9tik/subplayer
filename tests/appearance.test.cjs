@@ -3,6 +3,25 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { chromium, firefox } = require('playwright');
 
+test('Appearance backups exclude credentials and reject invalid settings and positions', () => {
+  const api = require('../extension/appearance.js');
+  const data = api.backup({
+    secret: 'token', subtitleAppearance: { size: 31, secret: 'token' },
+    subtitleAppearanceSites: { example: { size: 40 } },
+    subtitleAppearanceFullscreen: { size: 52 },
+    subtitleAppearanceFullscreenSites: { watch: { size: 66 } },
+    subtitlePositions: { example: { x: -0.2, y: 0.5 } }
+  });
+  assert.equal(JSON.stringify(data).includes('token'), false);
+  assert.deepEqual(api.backup({ ...data, secret: 'token' }, true), data);
+  assert.equal(api.resolve(data, 'example', true).size, 52);
+  assert.equal(api.resolve(data, 'example', false).size, 40);
+  assert.equal(api.resolve(data, 'watch', true).size, 66);
+  assert.throws(() => api.backup({ ...data, subtitlePositions: { example: { x: 2, y: 0 } } }, true));
+  data.subtitleAppearance.wordColor = 'invalid';
+  assert.throws(() => api.backup(data, true));
+});
+
 async function launch() {
   return process.env.SUBPLAYER_BROWSER === 'firefox'
     ? firefox.launch({ headless: true })
@@ -21,7 +40,7 @@ test('icon popup loads saved appearance, previews edits, persists, resets and se
     await page.addInitScript(() => {
       window.saved = JSON.parse(sessionStorage.getItem('saved') || 'null') || { subtitleAppearance: { size: 42, color: '#aabbcc' } };
       window.messages = [];
-      window.subtitlesEnabled = true;
+      window.subtitlesEnabled = sessionStorage.getItem('enabled') !== 'false';
       window.browser = {
         storage: { local: {
           get: async () => window.saved,
@@ -29,7 +48,10 @@ test('icon popup loads saved appearance, previews edits, persists, resets and se
         } },
         tabs: {
           query: async () => [{ id: 7 }],
-          sendMessage: async (id, message) => { window.messages.push({ id, message }); if (message.action === 'toggle') { window.subtitlesEnabled = !window.subtitlesEnabled; return { ok: true, enabled: window.subtitlesEnabled }; } return { ok: true }; }
+          sendMessage: async (id, message) => { if (message.action === 'subtitleState') return { ok: true, enabled: window.subtitlesEnabled, moved: !!sessionStorage.moved };
+            window.messages.push({ id, message });
+            if (message.action === 'resetPosition') { sessionStorage.removeItem('moved'); return { ok: true, moved: false }; }
+            if (message.action === 'toggle') { window.subtitlesEnabled = message.enabled; sessionStorage.setItem("enabled", window.subtitlesEnabled); return { ok: true, enabled: window.subtitlesEnabled }; } return { ok: true }; }
         }
       };
     });
@@ -115,12 +137,29 @@ test('icon popup loads saved appearance, previews edits, persists, resets and se
     await page.getByRole('button', { name: 'Reset', exact: true }).click();
     assert.equal(await size.inputValue(), '34');
     assert.equal(await page.evaluate(() => window.saved.subtitleAppearance.blur), false);
+    assert.deepEqual(await page.evaluate(() => {
+      const { width, textAlignment, alignment, bottomOffset } = window.saved.subtitleAppearance;
+      return [width, textAlignment, alignment, bottomOffset];
+    }), [60, 'left', 'bottom', 95]);
+    assert.equal(await page.locator('#reset-position').isVisible(), false);
     const toggle = page.getByRole('button', { name: 'Toggle subtitles' });
     await toggle.click();
     await page.waitForFunction(() => window.messages.length === 1);
     assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
     assert.equal(await toggle.locator('.action-icon').textContent(), '○');
-    assert.deepEqual(await page.evaluate(() => window.messages[0]), { id: 7, message: { action: 'toggle' } });
+    assert.deepEqual(await page.evaluate(() => window.messages[0]), { id: 7, message: { action: 'toggle', enabled: false } });
+    await page.evaluate(() => { sessionStorage.moved = '1'; });
+    await page.reload();
+    await page.locator('#toggle-subtitles[aria-pressed=false]').waitFor();
+    const saved = await page.evaluate(() => window.saved);
+    const restore = page.locator('#reset-position');
+    const buttonBox = await restore.boundingBox();
+    const siteBox = await page.locator('.site-scope').boundingBox();
+    assert.ok(buttonBox.x > siteBox.x + siteBox.width && Math.abs(buttonBox.y + buttonBox.height / 2 - siteBox.y - siteBox.height / 2) < 1);
+    await restore.click();
+    await restore.waitFor({ state: 'hidden' });
+    assert.deepEqual(await page.evaluate(() => window.saved), saved);
+    await page.waitForFunction(() => window.messages[0]?.message.action === 'resetPosition');
     await toggle.click();
     await page.waitForFunction(() => window.messages.length === 2);
     assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
@@ -132,6 +171,44 @@ test('icon popup loads saved appearance, previews edits, persists, resets and se
     await page.evaluate(() => { window.browser.tabs.sendMessage = async () => { throw new Error('No receiver'); }; });
     await page.getByRole('button', { name: 'Toggle subtitles' }).click();
     await page.getByRole('status').filter({ hasText: 'Unavailable on this page' }).waitFor();
+    assert.equal(await toggle.isEnabled(), true);
+  } finally { await browser.close(); }
+});
+
+test('popup enables captions on an already open tab and toggles even without a state reply', async () => {
+  const browser = await launch();
+  try {
+    const video = await browser.newPage();
+    await video.setContent('<div class="screen-player"><video style="width:640px;height:360px"></video><div class="player-subs"><div class="sub-line sub-en">Hello</div></div></div>');
+    await video.evaluate(() => {
+      window.browser = { runtime: { onMessage: { addListener(fn) { window.receive = fn; } }, sendMessage: async () => ({ ok: true }) } };
+    });
+    const popup = await browser.newPage();
+    popup.setDefaultTimeout(5000);
+    await popup.exposeFunction('sendMessage', (_, message) => video.evaluate(message => {
+      if (!window.receive) throw new Error('Could not establish connection. Receiving end does not exist.');
+      if (window.legacy && message.action === 'subtitleState') return;
+      return window.receive(message);
+    }, message));
+    await popup.exposeFunction('executeScript', async (_, { file }) => {
+      await video.addScriptTag({ path: 'extension/' + file });
+    });
+    await popup.addInitScript(manifest => {
+      window.browser = {
+        runtime: { getManifest: () => manifest }, storage: { local: { get: async () => ({}) } },
+        tabs: { query: async () => [{ id: 7, url: 'https://video.test/' }], sendMessage, executeScript }
+      };
+    }, require('../extension/manifest.json'));
+    await popup.goto(require('node:url').pathToFileURL('extension/popup.html').href);
+    const toggle = popup.locator('#toggle-subtitles');
+    for (const enabled of [true, false, true]) {
+      await toggle.click();
+      await popup.locator(`#toggle-subtitles[aria-pressed=${enabled}]`).waitFor();
+      assert.equal(await toggle.locator('.action-icon').textContent(), enabled ? '◉' : '○');
+      assert.equal(await video.locator('.word').isVisible(), enabled);
+      await video.evaluate(() => { window.legacy = true; });
+    }
+    assert.equal(await video.locator('.caption').count(), 1);
   } finally { await browser.close(); }
 });
 
@@ -156,7 +233,7 @@ test('Appearance color controls update the preview and persist on both settings 
         };
       });
       await page.goto('http://colors.test/' + surface);
-      const colors = { color: '#df2357', outlineColor: '#2f8c31', shadowColor: '#167ce9', backgroundColor: '#ab6912' };
+      const colors = { color: '#df2357', outlineColor: '#2f8c31', shadowColor: '#167ce9', backgroundColor: '#ab6912', wordColor: '#aaaa00', phraseColor: '#1122ff' };
       for (const [key, color] of Object.entries(colors)) {
         const control = page.locator('#appearance-' + key);
         await control.fill(color);
@@ -194,6 +271,26 @@ test('Appearance color controls update the preview and persist on both settings 
       await page.evaluate(() => { browser.storage.local.set = window.saveLocal; });
       await size.fill('44');
       await status.filter({ hasText: 'Appearance saved' }).waitFor();
+      await page.locator('#profile-tools summary').click();
+      await page.locator('#preset-name').fill('Regular');
+      await page.locator('#save-preset').click();
+      await page.locator('#profile-mode').selectOption('fullscreen');
+      await size.fill('60');
+      await page.locator('#preset-name').fill('Large');
+      await page.locator('#save-preset').click();
+      assert.equal(await page.locator('#preset-list option').count(), 2);
+      const download = page.waitForEvent('download');
+      await page.locator('#export-appearance').click();
+      const data = await fs.readFile(await (await download).path());
+      assert.equal(JSON.parse(data).data.subtitleAppearanceFullscreen.size, 60);
+      await page.locator('#preset-list').selectOption('Regular');
+      await page.locator('#apply-preset').click();
+      assert.equal(await size.inputValue(), '44');
+      page.once('dialog', dialog => dialog.accept());
+      await page.locator('#appearance-file').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: data });
+      await page.waitForFunction(() => window.saved.subtitleAppearanceFullscreen.size === 60);
+      await page.locator('#profile-mode').selectOption('regular');
+      assert.equal(await size.inputValue(), '44');
       assert.equal(await status.getAttribute('data-severity'), 'info');
       assert.equal(await status.getAttribute('data-label'), '');
       await page.close();
@@ -407,7 +504,7 @@ test('stored appearance and storage changes update in-video captions without pla
         onChanged: { addListener(fn) { window.storageChanged = fn; } }
       }, runtime: { onMessage: { addListener(fn) { window.extensionMessage = fn; } } } };
     });
-    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
     assert.equal(await page.evaluate(() => window.extensionMessage({ action: 'toggle' })), undefined);
     await page.evaluate(() => { const video = document.createElement('video'); video.style.cssText = 'width:640px;height:360px'; document.body.append(video); });
     await page.locator('input[type=file]').setInputFiles({ name: 'fixture.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\nAppearance sample\n') });
@@ -425,7 +522,9 @@ test('stored appearance and storage changes update in-video captions without pla
     await page.evaluate(() => window.storageChanged({ subtitleAppearance: { newValue: { size: 40, width: 80, alignment: 'top', topOffset: 30, leftOffset: 500, rightOffset: 500 } } }, 'local'));
     const extremeCaptionBox = await caption.boundingBox();
     assert.ok(extremeCaptionBox.x >= videoBox.x && extremeCaptionBox.x + extremeCaptionBox.width <= videoBox.x + videoBox.width, `extreme insets do not overflow video: ${JSON.stringify({ extremeCaptionBox, videoBox })}`);
-    await page.evaluate(() => window.storageChanged({ subtitleAppearance: { newValue: { color: '#ff3388', size: 28, bottomOffset: 17, backgroundOpacity: 0.5, blur: true, textAlignment: 'right' } } }, 'local'));
+    await page.evaluate(() => window.storageChanged({ subtitleAppearance: { newValue: { color: '#ff3388', wordColor: '#cb4567', phraseColor: '#785634', size: 28, bottomOffset: 17, backgroundOpacity: 0.5, blur: true, textAlignment: 'right' } } }, 'local'));
+    assert.equal(await caption.evaluate(el => el.style.getPropertyValue('--word-highlight')), '#cb4567');
+    assert.equal(await caption.evaluate(el => el.style.getPropertyValue('--phrase-highlight')), '#785634');
     assert.equal(await caption.evaluate(el => getComputedStyle(el).color), 'rgb(255, 51, 136)');
     const hoveredWord = caption.locator('.word').first();
     await hoveredWord.evaluate(el => el.classList.add('selected'));
@@ -433,7 +532,7 @@ test('stored appearance and storage changes update in-video captions without pla
     assert.equal(await caption.evaluate(el => el.style.fontSize), '28px');
     assert.equal(await caption.evaluate(el => el.style.bottom), '17px');
     assert.equal(await caption.evaluate(el => el.style.top), '');
-    assert.equal(await caption.evaluate(el => el.style.left), '3%');
+    assert.equal(await caption.evaluate(el => el.style.left), '20%');
     assert.equal(await caption.evaluate(el => el.style.right), '');
     assert.equal(await caption.evaluate(el => getComputedStyle(el).maxWidth), 'none');
     assert.equal(await caption.evaluate(el => getComputedStyle(el).textAlign), 'right');
@@ -516,7 +615,7 @@ test('content scripts apply the matching site appearance profile and fall back t
       }, runtime: { onMessage: { addListener() {} } } };
     });
     async function inject(expectedSize) {
-      for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+      for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
       await page.waitForFunction(size => document.querySelector('video')?.__subplayerState?.caption.style.fontSize === `${size}px`, expectedSize);
     }
     await page.goto('https://watch.example.test/'); await inject(46);

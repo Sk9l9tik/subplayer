@@ -20,7 +20,7 @@ async function withRange(fixture, check) {
         return { ok: true, result: {} };
       } } };
     }, fixture);
-    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
     const timestamp = seconds => '00:00:' + String(seconds).padStart(2, '0') + ',000';
     const subtitles = fixture.cues.map(([start, end, text], index) => `${index + 1}\n${timestamp(start)} --> ${timestamp(end)}\n${text}\n`).join('\n');
     await page.locator('input[type=file]').setInputFiles({ name: 'boundaries.srt', mimeType: 'text/plain', buffer: Buffer.from(subtitles) });
@@ -59,7 +59,7 @@ test('initial word window clips at the beginning and end of its sentence', async
     const wordTime = 10 + 'First'.length / 2 / text.length * 20;
     await assertRange(panel, 10, wordTime + 2.5, text);
   });
-  await withRange({ now: 11, duration: 40, word: 'last.', cues: [[10, 30, text]] }, async panel => {
+  await withRange({ now: 11, duration: 40, word: 'last', cues: [[10, 30, text]] }, async panel => {
     const wordTime = 10 + (text.indexOf('last.') + 'last'.length / 2) / text.length * 20;
     await assertRange(panel, wordTime - 2.5, 30, text);
   });
@@ -83,7 +83,7 @@ test('initial word window cannot enter adjacent sentences sharing its subtitle c
 });
 
 test('initial word window remains valid when a subtitle extends past the media end', async () => {
-  await withRange({ now: 3, duration: 5, word: 'last.', cues: [[2, 30, 'Selected sentence with last.']] }, async panel => {
+  await withRange({ now: 3, duration: 5, word: 'last', cues: [[2, 30, 'Selected sentence with last.']] }, async panel => {
     await assertRange(panel, 2.5, 5, 'Selected sentence with last.');
   });
 });
@@ -252,7 +252,7 @@ test('labels for selected and following sentence starts stay distinct near the r
 });
 
 test('sound-only selection stays on the selected noise rather than following noises and speech', async () => {
-  await withRange({ now: 1, word: '[yelping]', cues: [[0, 2, '[yelping]'], [2, 4, '[yelping]'], [4, 6, 'The hero speaks.']] }, async panel => {
+  await withRange({ now: 1, word: 'yelping', cues: [[0, 2, '[yelping]'], [2, 4, '[yelping]'], [4, 6, 'The hero speaks.']] }, async panel => {
     await assertRange(panel, 0, 2, '[yelping]');
   });
 });
@@ -264,14 +264,14 @@ test('song context is the selected lyric cue, not everything up to an ellipsis',
 });
 
 test('a clicked final word is retained when the next sentence starts with the same word', async () => {
-  await withRange({ now: 1, word: 'less.', cues: [[0, 2, 'Do it in five steps or less.'], [2, 4, 'Less is more.']] }, async panel => {
+  await withRange({ now: 1, word: 'less', cues: [[0, 2, 'Do it in five steps or less.'], [2, 4, 'Less is more.']] }, async panel => {
     await assertRange(panel, 0, 2, 'Do it in five steps or less.');
   });
 });
 
 test('partial-word cumulative snapshots keep the final word in its original sentence', async () => {
   const prefix = 'Today we go from idea to production in five steps or ';
-  await withRange({ now: 3, word: 'less.', cues: [[0, 6, prefix + 'les'], [1, 6, prefix + 'less. Do you need code?']] }, async panel => {
+  await withRange({ now: 3, word: 'less', cues: [[0, 6, prefix + 'les'], [1, 6, prefix + 'less. Do you need code?']] }, async panel => {
     assert.equal(await panel.locator('[name=sentence]').inputValue(), prefix + 'less.');
     assert.ok(Number(await panel.getByLabel('Audio start').inputValue()) < 4);
     assert.ok(Number(await panel.getByLabel('Audio end').inputValue()) <= 6);

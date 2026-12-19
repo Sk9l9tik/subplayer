@@ -10,6 +10,6 @@ function showGuide(value) {
 language.addEventListener("change", () => showGuide(language.value));
 if (typeof browser !== "undefined" && browser.storage) {
   language.disabled = true;
-  browser.storage.local.get("settingsLanguage").then(saved => showGuide(saved.settingsLanguage))
+  browser.storage.local.get("settingsLanguage").then(saved => showGuide(saved.settingsLanguage || navigator.language.split("-")[0]))
     .catch(() => showGuide("en")).finally(() => { language.disabled = false; });
 }

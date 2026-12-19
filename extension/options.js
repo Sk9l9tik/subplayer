@@ -65,6 +65,7 @@
     "Could not install dictionaries.": "Не удалось установить словари.",
     "Importing dictionaries…": "Импорт словарей…",
     "Deck": "Колода", "Note type": "Тип записи", "AnkiConnect key": "Ключ AnkiConnect",
+    "Screenshot framing": "Кадрирование снимка", "Subtitle crop": "Область субтитров", "Full video frame": "Весь кадр видео",
     "Sentence context is sent to Yandex for English–Russian translation, even without a translation API key.": "Контекст предложения отправляется в Яндекс для перевода с английского на русский, даже без ключа API перевода.",
     "Retranslation API": "API повторного перевода", "API URL": "URL API",
     "Enter the chat completions API URL": "Введите URL чат-API перевода",
@@ -289,7 +290,7 @@
     try {
       const profile = profiles.find(item => item.id === selectedProfile);
       const nextSelected = profile && apiFields.every(key => profile[key] === settings[key]) ? selectedProfile : "";
-      await browser.storage.local.set({ arrowMode: fields.arrowMode.value, [SETTINGS_KEY]: settings, [PROFILES_KEY]: { profiles, selectedId: nextSelected } });
+      await browser.storage.local.set({ arrowMode: fields.arrowMode.value, screenshotMode: fields.screenshotMode.value, [SETTINGS_KEY]: settings, [PROFILES_KEY]: { profiles, selectedId: nextSelected } });
       selectedProfile = nextSelected;
       renderProfiles();
       report("Settings saved.");
@@ -369,8 +370,9 @@
 
   (async () => {
     try {
-      const saved = await browser.storage.local.get([SETTINGS_KEY, PROFILES_KEY, "arrowMode"]);
+      const saved = await browser.storage.local.get([SETTINGS_KEY, PROFILES_KEY, "arrowMode", "screenshotMode"]);
       fields.arrowMode.value = saved.arrowMode || "player";
+      fields.screenshotMode.value = saved.screenshotMode === "full" ? "full" : "crop";
       const settings = { ...defaults, ...(saved[SETTINGS_KEY] || {}) };
       Object.keys(defaults).forEach(key => { fields[key].value = settings[key] || ""; });
       const stored = saved[PROFILES_KEY];

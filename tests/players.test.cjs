@@ -14,7 +14,7 @@ async function inject(page) {
       async sendMessage() { return { ok: false, error: 'Offline fixture' }; }
     } };
   });
-  for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+  for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
 }
 
 test('YouTube CC-off acquisition, duplicate suppression, native gaps and restoration', async () => {
@@ -78,7 +78,7 @@ test('inoriginal English DOM captions, late updates, imports, moved videos and c
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.setContent('<section class="screen-player"><video class="player-video" style="width:800px;height:400px"></video><div class="player-subs"><div class="sub-line sub-en"><span class="sub-word">I</span> <span class="sub-word">have</span> done nothing!</div><div class="sub-line sub-ru">Перевод</div></div></section><section class="screen-player" id="destination"><div class="player-subs"><div class="sub-line sub-en">Moved player</div></div></section>');
     await inject(page);
-    await page.getByRole('button', { name: 'nothing!', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'nothing', exact: true }).waitFor();
     assert.equal(await page.locator('.caption').textContent(), 'I have done nothing!');
     assert.equal(await page.getByRole('button', { name: 'Перевод', exact: true }).count(), 0);
     assert.deepEqual(await page.locator('.player-subs').first().evaluate(node => [getComputedStyle(node).clipPath, getComputedStyle(node).pointerEvents, getComputedStyle(node).opacity]), ['inset(100%)', 'none', '1']);
@@ -431,4 +431,50 @@ test('DOM caption history remains bounded and does not bridge unreported playbac
     assert.deepEqual(afterJump.at(-1), { start: 98, end: 102, text: 'After jump.', estimated: true });
     assert.ok(afterJump.every(cue => cue.end - cue.start <= 4));
   });
+});
+
+test('Player controls target the visible YouTube player instead of stale previews', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<div id="inline-preview-player" class="html5-video-player"><video></video></div>
+      <div id="movie_player" class="html5-video-player"><video style="display:block;width:800px;height:450px"></video>
+      <div class="ytp-chrome-bottom" style="position:absolute;bottom:0;width:800px;height:70px"></div></div>`);
+    await inject(page);
+    await page.locator('#inline-preview-player video').dispatchEvent('pointerdown');
+    await page.locator('#inline-preview-player').evaluate(el => { el.hidden = true; });
+    await page.evaluate(() => window.extensionMessage({ action: 'settings', open: true }));
+    const bar = page.locator('#movie_player .bar');
+    assert.ok(await bar.isVisible());
+    const box = await bar.boundingBox();
+    assert.ok(box.y + box.height <= (await page.locator('.ytp-chrome-bottom').boundingBox()).y);
+    await bar.getByText('Close settings').click();
+    assert.equal(await bar.isVisible(), false);
+  } finally { await browser.close(); }
+});
+
+test('rapid Subplayer off/on recovers when YouTube applies CC changes asynchronously', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<div class="html5-video-player"><video></video><button class="ytp-subtitles-button" aria-pressed="false">CC</button><div class="ytp-caption-segment"></div></div>');
+    await page.evaluate(() => {
+      const button = document.querySelector('button');
+      button.onclick = () => {
+        const next = button.getAttribute('aria-pressed') === 'false';
+        setTimeout(() => {
+          button.setAttribute('aria-pressed', String(next));
+          document.querySelector('.ytp-caption-segment').textContent = next ? 'Ready' : '';
+        }, 40);
+      };
+    });
+    await inject(page);
+    await page.locator('.word').waitFor({ timeout: 3000 });
+    await page.evaluate(async () => {
+      for (const enabled of [false, true, true]) await window.extensionMessage({ action: 'toggle', enabled });
+    });
+    await page.waitForFunction(() => document.querySelector('button').getAttribute('aria-pressed') === 'false', null, { timeout: 3000 });
+    await page.waitForFunction(() => document.querySelector('button').getAttribute('aria-pressed') === 'true', null, { timeout: 3000 });
+    assert.equal(await page.locator('.word').isVisible(), true);
+  } finally { await browser.close(); }
 });

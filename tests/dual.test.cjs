@@ -16,7 +16,7 @@ async function inject(page, language = 'ru') {
     } };
     const video = document.querySelector('video'); video.pause = () => { window.paused = true; };
   }, language);
-  for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+  for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
 }
 async function language(page, value) {
   await page.evaluate(value => window.storageChanged({ subtitleAppearance: { newValue: { secondaryLanguage: value } } }, 'local'), value);
@@ -101,10 +101,10 @@ test('automatic dual DOM subtitles group site language rows and follow visibilit
     await page.locator('.sub-de').evaluate(row => row.classList.add('site-transparent'));
     await page.getByRole('button', { name: 'Otra', exact: true }).waitFor();
     await page.locator('.sub-ru').evaluateAll(rows => rows.forEach(row => { row.style.display = ''; }));
-    await page.getByRole('button', { name: 'первая.', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'первая', exact: true }).waitFor();
     assert.equal(await page.locator('.caption-row').nth(1).textContent(), 'Русская первая.\nРусская вторая.');
     assert.equal(await page.getByRole('button', { name: 'Otra', exact: true }).count(), 0);
-    await page.getByRole('button', { name: 'первая.', exact: true }).click();
+    await page.getByRole('button', { name: 'первая', exact: true }).click();
     assert.equal(await page.evaluate(() => window.paused), true);
     assert.equal(await page.evaluate(() => window.requests.find(r => r.action === 'lookup').sentence), 'Русская первая.\nРусская вторая.');
     await page.keyboard.press('Escape');

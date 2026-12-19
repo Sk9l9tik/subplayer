@@ -47,7 +47,7 @@ for (const playback of ['ffmpeg', 'mpv']) test(playback === 'ffmpeg'
         window.requests.push(request); return { ok: true, result: {} };
       } } };
     });
-    for (const path of ['extension/subtitles.js', 'extension/captions.js', 'extension/appearance.js', 'extension/content.js']) await page.addScriptTag({ path });
+    for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
     await page.locator('input[type=file]').setInputFiles({ name: 'sentences.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:02,000\nBefore.\n\n2\n00:00:02,000 --> 00:00:04,000\nTarget sentence.\n\n3\n00:00:04,000 --> 00:00:06,000\nAfter.\n') });
     t.diagnostic(JSON.stringify(await page.evaluate(() => ({ currentTime: document.querySelector('video').currentTime, duration: document.querySelector('video').duration }))));
     await page.getByRole('button', { name: 'Target', exact: true }).click();
@@ -56,7 +56,6 @@ for (const playback of ['ffmpeg', 'mpv']) test(playback === 'ffmpeg'
     assert.equal(await panel.getByLabel('Audio start').inputValue(), '2');
     assert.equal(await panel.getByLabel('Audio end').inputValue(), '4');
     assert.equal(await panel.locator('[name=sentence]').inputValue(), 'Target sentence.');
-    await panel.getByRole('button', { name: 'Record', exact: true }).click();
     await panel.getByText('Recorded — ready to export', { exact: true }).waitFor({ timeout: 15000 });
     await panel.locator('input[type=checkbox]').uncheck();
     await panel.getByRole('button', { name: 'Export', exact: true }).click();
