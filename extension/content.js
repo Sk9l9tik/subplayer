@@ -13,13 +13,17 @@
   const previewSelector = 'ytd-video-preview, ytd-moving-thumbnail-renderer, #inline-preview-player, .ytp-inline-preview-ui';
   function setStatus(state, value) { state.status.textContent = String(value).slice(0, 300); }
   const session = { enabled: true, activeState: null, appearance: SubplayerAppearance.normalize(null), manual: null, screenshotMode: 'crop' };
-  const common = { session, states, previewSelector, MAX_TEXT, button, setStatus, styleText: SubplayerStyles };
+  const common = { session, states, previewSelector, MAX_TEXT, button, setStatus, styleText: SubplayerStyles + SubplayerMiningStyles + SubplayerTranscriptStyles };
   const translation = SubplayerTranslation();
   const vocabulary = SubplayerVocabulary(translation.send);
   const dialogs = SubplayerDialog(vocabulary);
-  const audio = SubplayerAudioEditor({ button, sectionTitle: dialogs.sectionTitle });
+  const prefs = SubplayerPreferences;
+  session.shortcuts = prefs.bindings();
+  session.audioBeforeMs = 150; session.audioAfterMs = 250;
+  const audio = SubplayerAudioEditor({ session, button, sectionTitle: dialogs.sectionTitle });
   const anki = SubplayerAnkiDialog({ ...common, ...translation, ...dialogs });
-  const dictionary = SubplayerDictionaryCard({ ...common, ...audio, ...dialogs, ...translation, ...anki,
+  const mining = SubplayerMining({ ...common, ...translation, ...dialogs, ...anki });
+  const dictionary = SubplayerDictionaryCard({ ...common, ...audio, ...dialogs, ...translation, ...mining,
     activate(state) { session.activeState = state; } });
   const selection = SubplayerSelection({ states, send: translation.send, showWord: dictionary.showWord });
   const renderer = SubplayerRenderer({ ...common, ...selection, ...vocabulary, position: state => position(state) });
@@ -28,7 +32,8 @@
   const { closeDialog } = dialogs;
   const { applySecondaryAppearance } = renderer;
   const { scanVideos, dispose, preferredState, settings, refreshAll } = SubplayerController({
-    ...common, ...dialogs, ...geometry, ...renderer, ...dictionary, savePosition
+    ...common, ...dialogs, ...geometry, ...renderer, ...dictionary, savePosition,
+    createTranscript: SubplayerTranscript({ ...common, ...renderer, ...dialogs })
   });
   function currentSite() {
     try { if (window.top === window || window.top.location.hostname) return window.top.location.hostname.toLowerCase().replace(/\.$/, ''); } catch (_) { }
@@ -93,8 +98,18 @@
   });
   let subtitleArrows = false;
   if (typeof browser !== 'undefined' && browser.storage) {
-    const keys = [...appearanceKeys, 'arrowMode', 'screenshotMode', 'subtitlePositions'];
+    const keys = [...appearanceKeys, 'arrowMode', 'screenshotMode', 'subtitlePositions', 'enghelperSettings', 'audioBeforeMs', 'audioAfterMs', 'playerShortcuts'];
     function update(values) {
+      if (Object.hasOwn(values, 'audioBeforeMs')) session.audioBeforeMs = prefs.padding(values.audioBeforeMs, 150);
+      if (Object.hasOwn(values, 'audioAfterMs')) session.audioAfterMs = prefs.padding(values.audioAfterMs, 250);
+      if (Object.hasOwn(values, 'playerShortcuts')) session.shortcuts = prefs.bindings(values.playerShortcuts);
+      if (Object.hasOwn(values, 'enghelperSettings')) {
+        session.showAnalysis = values.enghelperSettings?.showAnalysis === true;
+        session.ankiMode = values.enghelperSettings?.ankiMode || 'dialog';
+        session.ankiAutoTags = values.enghelperSettings?.ankiAutoTags !== false;
+        session.ankiCustomFields = values.enghelperSettings?.ankiCustomFields;
+        values.enghelperSettings = true; // Remember that we loaded preferences, never retain API keys here.
+      }
       Object.assign(saved, values);
       if (Object.hasOwn(values, 'arrowMode')) subtitleArrows = values.arrowMode === 'subtitles';
       if (Object.hasOwn(values, 'screenshotMode')) {
@@ -112,7 +127,24 @@
     }).catch(() => {});
   }
   if (typeof browser !== 'undefined' && browser.runtime && browser.runtime.onMessage) browser.runtime.onMessage.addListener(message => {
-    if (!message || !['toggle', 'subtitleState', 'resetPosition', 'import', 'settings'].includes(message.action)) return;
+    if (message?.action === 'transcriptSnapshot') {
+      const state = preferredState();
+      if (!state) return;
+      if (!session.enabled && message.open) { session.enabled = true; refreshAll(); }
+      if (!session.enabled) return;
+      return Promise.resolve(state.transcript.snapshot(message.version));
+    }
+    if (message?.action === 'transcriptControl') {
+      const state = preferredState();
+      if (state?.visible && state.transcript.control(message)) return Promise.resolve({ ok: true });
+      return;
+    }
+    if (message?.action === 'subtitleTracks') {
+      const state = preferredState();
+      if (state) return Promise.resolve({ tracks: state.imported ? [] : state.captionSource.getSecondaryTracks() });
+      return;
+    }
+    if (!message || !['toggle', 'subtitleState', 'resetPosition', 'import', 'settings', 'transcript'].includes(message.action)) return;
     if (!states.size) return;
     if (message.action === 'toggle' || message.action === 'subtitleState') {
       if (message.action === 'toggle') {
@@ -127,35 +159,63 @@
     }
     const state = preferredState(); if (!state) return;
     if (message.action === 'settings') { session.enabled = true; refreshAll(); settings(state, typeof message.open === 'boolean' ? message.open : !state.settingsOpen); }
+    else if (message.action === 'transcript') { session.enabled = true; refreshAll(); state.transcript.toggle(); }
     else { session.enabled = true; refreshAll(); state.input.click(); }
     return Promise.resolve({ ok: true });
   });
   window.addEventListener('keydown', event => {
-    if (subtitleArrows && session.enabled && ['ArrowLeft', 'ArrowRight'].includes(event.key) &&
-        !event.defaultPrevented && !event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey) {
-      const state = preferredState();
-      if (!state?.visible || state.dialog || event.composedPath().some(node => node instanceof Element &&
-          (node.isContentEditable || node.matches('input,textarea,select,[role=slider],[role=textbox]')))) return;
+    if (event.defaultPrevented || !states.size) return;
+    const key = prefs.shortcut(event);
+    if (!key) return;
+    const action = Object.keys(session.shortcuts).find(name => session.shortcuts[name] === key);
+    if (!action || action === 'quickExport') return; // Quick export is scoped to the dictionary.
+    const state = preferredState();
+    if (!state) return;
+    const dialog = state.dialog;
+    const path = event.composedPath();
+    if (action === 'close' && (dialog || state.transcript.panel.isConnected || state.settingsOpen)) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (dialog) closeDialog(state);
+      else if (state.transcript.panel.isConnected) state.transcript.toggle(false);
+      else settings(state, false);
+      return;
+    }
+    if (dialog) {
+      if (!path.includes(dialog)) return;
+      const selector = { mine: '.anki', translate: '.sentence-translation-row button', submit: 'button[type=submit]',
+        replay: '[data-action=replay]', record: '[data-action=record]', download: '[data-action=download]' }[action];
+      const button = selector && dialog.querySelector(selector);
+      if (!button || button.hidden) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (!event.repeat) button.click();
+      return;
+    }
+    if (path.some(node => node instanceof Element && (node.isContentEditable || node.matches('input,textarea,select,[role=slider],[role=textbox]')))) return;
+    if (action === 'previous' || action === 'next') {
+      if (!state.visible || !session.enabled || (!subtitleArrows && ['Left', 'Right'].includes(key))) return;
       const cues = state.imported ? state.cues : state.captionSource.getSelectedCues();
       if (!cues?.length) return;
       const delay = state.imported ? state.offset : 0;
       const now = state.video.currentTime;
-      const forward = event.key === 'ArrowRight';
+      const forward = action === 'next';
       let target = null;
-      for (const cue of cues) {
-        const time = Math.max(0, cue.start + delay);
+      for (const sentence of SubplayerSubtitles.sentences(cues)) {
+        const time = Math.max(0, sentence.start + delay);
         if (time >= state.video.duration) continue;
         if (forward && time > now + 0.01) { target = time; break; }
-        if (!forward && time < now - 0.01 && cue.end + delay <= now) target = time;
+        if (!forward && time < now - 0.01 && sentence.end + delay <= now + 0.01) target = time;
       }
       event.preventDefault();
       event.stopImmediatePropagation();
       if (target !== null) state.video.currentTime = target;
       return;
     }
-    if (event.altKey && event.shiftKey && event.key.toLowerCase() === 'o') {
-      const state = preferredState(); if (!state) return;
-      event.preventDefault(); settings(state, !state.settingsOpen);
+    if (action === 'controls' || action === 'import') {
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (event.repeat) return;
+      if (!session.enabled) { session.enabled = true; refreshAll(); }
+      if (action === 'controls') settings(state, !state.settingsOpen);
+      else state.input.click();
     }
   }, true);
   document.addEventListener('pointerdown', event => {
@@ -166,8 +226,9 @@
   window.addEventListener('click', event => {
     const path = event.composedPath();
     states.forEach(state => {
-      if (!state.dialog || path.includes(state.dialog)) return;
-      const word = path.includes(state.caption) && path.some(node => node instanceof Element && node.matches('.word'));
+      if (!state.dialog || path.includes(state.dialog) || path.some(node => node.classList?.contains('anki-notice'))) return;
+      const word = (path.includes(state.caption) || path.includes(state.transcript.panel)) &&
+        path.some(node => node instanceof Element && node.matches('.word'));
       if (word && state.dialog.classList.contains('menu')) return;
       const rect = state.video.getBoundingClientRect();
       const surface = path.includes(state.mountParent) && !path.includes(state.host) &&

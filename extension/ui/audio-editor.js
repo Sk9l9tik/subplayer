@@ -1,16 +1,15 @@
 'use strict';
 
-globalThis.SubplayerAudioEditor = function({ button, sectionTitle }) {
+globalThis.SubplayerAudioEditor = function({ session, button, sectionTitle }) {
   function audioClip(state, word, captionText, wordOffset = -1) {
-    let { video, now, sentences, estimated, hasCues, selectedCue, firstSentence, rangeStart, rangeEnd, start, end, viewStart, viewEnd } = SubplayerSentenceRange(state, word, captionText, wordOffset);
+    let { video, now, sentences, estimated, hasCues, selectedSentence, highlightOffset, rangeStart, rangeEnd, start, end, viewStart, viewEnd } = SubplayerSentenceRange(state, word, captionText, wordOffset);
     const node = document.createElement('div'); node.className = 'audio-clip'; node.append(sectionTitle('Video audio'));
     const text = document.createElement('div'), range = document.createElement('div'), hints = document.createElement('div'), markers = document.createElement('div');
     text.className = 'audio-range-text'; range.className = 'audio-range'; range.setAttribute('aria-label', 'Audio range'); hints.className = 'audio-range-hints'; markers.className = 'audio-markers';
     const inputs = ['start', 'end'].map(name => {
       const input = document.createElement('input'); input.type = 'range'; input.min = String(viewStart); input.max = String(viewEnd); input.step = 'any'; input.value = String(name === 'start' ? start : end); input.className = 'audio-range-' + name; input.setAttribute('aria-label', 'Audio ' + name); range.append(input); return input;
     });
-    let clip, selectedSentence = firstSentence >= 0 ? sentences[firstSentence].text : captionText;
-    if (selectedCue && firstSentence >= 0 && !sentences[firstSentence].estimated && !/[.!?…。！？]/.test(selectedSentence) && selectedSentence !== selectedCue.text.trim()) selectedSentence = selectedCue.text.trim();
+    let clip;
     function updateRange() {
       const low = Number(inputs[0].value), high = Number(inputs[1].value), span = viewEnd - viewStart || 1;
       text.textContent = 'Range: ' + low.toFixed(3) + '–' + high.toFixed(3) + ' s';
@@ -79,6 +78,19 @@ globalThis.SubplayerAudioEditor = function({ button, sectionTitle }) {
     inputs[0].addEventListener('input', () => applySentenceRange(0));
     inputs[1].addEventListener('input', () => applySentenceRange(1));
     inputs.forEach((input, changed) => input.addEventListener('keydown', event => {
+      const step = { ArrowLeft: -.05, ArrowDown: -.05, ArrowRight: .05, ArrowUp: .05 }[event.key];
+      if (step && !event.shiftKey) {
+        event.preventDefault(); event.stopPropagation();
+        const value = Number(input.value), other = Number(inputs[1 - changed].value);
+        const low = changed ? Math.min(rangeEnd, other + .1) : rangeStart;
+        const high = changed ? rangeEnd : Math.max(rangeStart, other - .1);
+        const boundary = Math.max(low, Math.min(high, Number((value + step).toFixed(6))));
+        if (boundary === value) return;
+        setView(Math.min(boundary, other), Math.max(boundary, other));
+        input.value = String(boundary);
+        applySentenceRange(changed);
+        return;
+      }
       if (!hasCues) return;
       let delta;
       switch (event.key) {
@@ -117,20 +129,38 @@ globalThis.SubplayerAudioEditor = function({ button, sectionTitle }) {
     if (estimated) note.textContent = 'Estimated timing — available subtitle text only';
     renderMarkers(); node.append(text, timeline, hints, note);
     const replay = button('Replay segment'), record = button('Record'), download = button('Download audio');
+    replay.dataset.action = 'replay'; record.dataset.action = 'record'; download.dataset.action = 'download';
     const actions = document.createElement('div'); actions.className = 'audio-actions'; actions.append(replay, record, download);
     const message = document.createElement('div'); message.className = 'message'; message.setAttribute('role', 'status'); node.append(actions, message);
-    const mime = 'audio/webm;codecs=opus';
-    const supported = !!(video.captureStream || video.mozCaptureStream) && typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(mime) && video.readyState > 0;
+    const processing = SubplayerAudioProcessing, { mime, maxBytes } = processing;
+    const unsupported = typeof video.captureStream !== 'function' && typeof video.mozCaptureStream !== 'function'
+      ? 'This browser cannot capture video audio. Try Firefox or Chromium.'
+      : typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported(mime) || typeof AudioContext !== 'function'
+        ? 'This browser cannot record or process WebM/Opus audio. Update Firefox or Chromium.'
+        : video.readyState === 0 ? 'Video audio is not loaded. Play the video and reopen this form.' : '';
+    const supported = !unsupported;
+    const recordingLimit = 30;
+    function captureRange(low, high) {
+      const seconds = (value, fallback) => (Number.isFinite(value) ? Math.min(2000, Math.max(0, value)) : fallback) / 1000;
+      const before = seconds(session?.audioBeforeMs, 150), after = seconds(session?.audioAfterMs, 250);
+      const previous = sentences.reduce((time, item) => item.end <= low + 1e-6 ? Math.max(time, item.end) : time, rangeStart);
+      const next = sentences.reduce((time, item) => item.start >= high - 1e-6 ? Math.min(time, item.start) : time, rangeEnd);
+      const available = Math.max(0, recordingLimit - (high - low));
+      const left = Math.max(0, Math.min(low - previous, before));
+      const right = Math.max(0, Math.min(next - high, after));
+      const scale = Math.min(1, available / (left + right || 1));
+      return [low - left * scale, high + right * scale];
+    }
     const idle = new Set();
-    clip = { node, data: '', busy: false, required: supported, sentence: selectedSentence, onSentenceChange: null, dispose,
+    clip = { node, data: '', busy: false, required: supported, sentence: selectedSentence, highlightOffset, onSentenceChange: null, dispose,
       async record() {
         if (!supported || disposed) return;
         if (!clip.busy) await run(true);
         if (clip.busy) await new Promise(resolve => idle.add(resolve));
       }
     };
-    let url = '', audio = null, cancel = null, disposed = false;
-    function valid() { return Number(inputs[1].value) > Number(inputs[0].value) && Number(inputs[1].value) - Number(inputs[0].value) <= 30; }
+    let url = '', audio = null, cancel = null, disposed = false, quietRecording = false;
+    function valid() { return Number(inputs[1].value) > Number(inputs[0].value) && Number(inputs[1].value) - Number(inputs[0].value) <= recordingLimit; }
     function updateButtons() {
       record.disabled = !supported || clip.busy || !valid(); replay.disabled = clip.busy || !valid(); download.disabled = !clip.data || clip.busy;
       inputs.forEach(input => { input.disabled = clip.busy; });
@@ -148,23 +178,31 @@ globalThis.SubplayerAudioEditor = function({ button, sectionTitle }) {
       if (clip.busy || !valid()) return;
       if (audio) audio.pause();
       if (!recording && url) {
-        const selectedDuration = Number(inputs[1].value) - Number(inputs[0].value);
-        audio = new Audio(url);
-        audio.addEventListener('timeupdate', () => {
-          if (audio && audio.currentTime >= selectedDuration) { audio.pause(); message.textContent = 'Segment finished'; }
-        });
-        audio.play().catch(error => { if (!disposed) message.textContent = 'Replay failed: ' + error.message; }); return;
+        const preview = audio = new Audio(url);
+        preview.addEventListener('ended', () => { if (audio === preview && !quietRecording) message.textContent = 'Segment finished'; });
+        preview.play().catch(error => { if (audio === preview) message.textContent = 'Replay failed: ' + error.message; }); return;
       }
-      clip.busy = true; updateButtons(); message.textContent = recording ? 'Recording…' : 'Playing segment…';
+      const handles = inputs.map(input => Number(input.value));
+      const [selectedStart, selectedEnd] = recording ? captureRange(...handles) : handles;
+      const duration = selectedEnd - selectedStart;
+      clip.busy = true; updateButtons();
+      message.textContent = recording ? `Recording ${selectedStart.toFixed(3)}–${selectedEnd.toFixed(3)} s…` : 'Playing segment…';
       const previousTime = video.currentTime, previousRate = video.playbackRate;
       let stream = null, recorder = null, interval = null, timeout = null, seekTimeout = null, seekDone = null, checkEnd = null, failed = false, finished = false;
+      let context, resumeTimer, rejectSeek;
+      const controller = new AbortController();
       const chunks = []; let bytes = 0;
+      function closeContext() { if (context && context.state !== 'closed') context.close().catch(() => {}); }
+      function abort(reason) {
+        controller.abort();
+        if (!finished) stop(reason);
+        closeContext();
+      }
       function cleanup() {
         clearInterval(interval); clearTimeout(timeout); clearTimeout(seekTimeout); video.removeEventListener('seeked', seekDone); video.removeEventListener('timeupdate', checkEnd);
         if (stream) stream.getTracks().forEach(track => track.stop());
         video.pause(); video.playbackRate = previousRate;
         try { video.currentTime = previousTime; } catch (_) { }
-        if (cancel === stop) cancel = null;
       }
       function stop(error) {
         if (finished) return;
@@ -172,28 +210,38 @@ globalThis.SubplayerAudioEditor = function({ button, sectionTitle }) {
         if (error && !disposed) message.textContent = error;
         if (recorder && recorder.state !== 'inactive') { video.pause(); recorder.stop(); }
         cleanup();
-        if (!recording || !recorder || failed) { clip.busy = false; updateButtons(); }
+        if (failed) rejectSeek?.(new Error(error));
+        if (!recording || !recorder || failed) {
+          closeContext(); if (cancel === abort) cancel = null;
+          clip.busy = false; updateButtons();
+        }
         if (!recording && !error && !disposed) message.textContent = 'Segment finished';
       }
-      cancel = stop;
+      cancel = abort;
       try {
+        if (recording) {
+          clearRecording(); clip.required = true;
+          context = new AudioContext();
+          await Promise.race([context.resume(), new Promise((_, reject) => {
+            resumeTimer = setTimeout(() => reject(new Error('Browser blocked audio processing. Click Record to retry.')), 3000);
+          })]).finally(() => clearTimeout(resumeTimer));
+        }
+        if (disposed || finished) return;
         video.pause(); video.playbackRate = 1;
-        const selectedStart = Number(inputs[0].value), selectedEnd = Number(inputs[1].value);
-        const duration = selectedEnd - selectedStart;
         // Firefox capture can include a decoder preroll and run ahead of the video clock.
         const firefoxCapture = recording && typeof video.mozCaptureStream === 'function';
         const captureStart = firefoxCapture && selectedStart > 0 ? selectedStart + Math.min(.01, duration / 10) : selectedStart;
         if (Math.abs(video.currentTime - captureStart) > .001) await new Promise((resolve, reject) => {
           seekDone = () => { clearTimeout(seekTimeout); resolve(); };
           video.addEventListener('seeked', seekDone, { once: true });
-          seekTimeout = setTimeout(() => reject(new Error('Video seek timed out')), 5000); video.currentTime = captureStart;
+          rejectSeek = reject;
+          seekTimeout = setTimeout(() => reject(new Error('Video seek timed out. Buffer the segment or try another position.')), 5000); video.currentTime = captureStart;
         });
         if (disposed || finished) return;
         let deadline = Infinity;
         if (!recording) await video.play();
         if (disposed || finished) return;
         if (recording) {
-          clearRecording(); clip.required = true;
           const captureMethods = [video.captureStream, video.mozCaptureStream].filter((method, index, all) => typeof method === 'function' && all.indexOf(method) === index);
           let tracks = [];
           for (const capture of captureMethods) {
@@ -203,53 +251,34 @@ globalThis.SubplayerAudioEditor = function({ button, sectionTitle }) {
             if (candidateTracks.length) { stream = candidate; tracks = candidateTracks; break; }
             candidate.getTracks().forEach(track => track.stop());
           }
-          if (!tracks.length) throw new Error('Video audio capture unavailable (no accessible audio track)');
+          if (!tracks.length) throw new Error('No accessible audio track. Select an audio track or try a local video; some sites restrict capture.');
           recorder = new MediaRecorder(new MediaStream(tracks), { mimeType: mime, audioBitsPerSecond: 64000 });
           recorder.addEventListener('dataavailable', event => {
             bytes += event.data.size;
-            if (bytes > 498000) { stop('Audio exceeds the export size limit; choose a shorter range'); return; }
-            if (!failed && event.data.size) chunks.push(event.data);
+            if (bytes <= maxBytes && !failed && event.data.size) chunks.push(event.data);
           });
-          recorder.addEventListener('error', () => stop('Video audio recording failed'));
+          recorder.addEventListener('error', () => stop('Video audio recording failed. Try another range or video.'));
           recorder.addEventListener('stop', async () => {
             if (failed || disposed) return;
+            if (!finished) { stop('Audio capture ended early. Wait for the video to buffer and try again.'); return; }
             try {
-              const recording = new Blob(chunks, { type: mime });
-              if (!recording.size) throw new Error('No audio was recorded');
-              const media = new Uint8Array(await recording.arrayBuffer());
-              function vint(at, identifier = false) {
-                let length = 1, mask = 128;
-                while (length <= 8 && !(media[at] & mask)) { length++; mask >>= 1; }
-                if (length > 8 || at + length > media.length) throw new Error('Invalid recorded WebM');
-                let value = identifier ? media[at] : media[at] & (mask - 1);
-                for (let i = 1; i < length; i++) value = value * 256 + media[at + i];
-                return { length, value };
-              }
-              function markKeyframes(start, end) {
-                for (let at = start; at < end;) {
-                  const id = vint(at, true), size = vint(at + id.length);
-                  const payload = at + id.length + size.length, next = Math.min(end, payload + size.value);
-                  if (payload > end) throw new Error('Invalid recorded WebM');
-                  if (id.value === 0x18538067 || id.value === 0x1f43b675) markKeyframes(payload, next);
-                  else if (id.value === 0xa3) {
-                    const flags = payload + vint(payload).length + 2;
-                    if (flags >= next) throw new Error('Invalid recorded WebM');
-                    // Firefox omits audio keyframe flags; mpv then skips the first cluster in Anki.
-                    media[flags] |= 0x80;
-                  }
-                  at = next;
-                }
-              }
-              markKeyframes(0, media.length);
-              const blob = new Blob([media], { type: mime });
+              if (bytes > maxBytes) throw new Error('Audio exceeds the export size limit; choose a shorter range');
+              if (!bytes) throw new Error('No audio was recorded. Check the audio track and try again.');
+              message.textContent = 'Processing audio…';
+              const { blob, quiet } = await processing.process(context, new Blob(chunks, { type: mime }), controller.signal);
               const data = await new Promise((resolve, reject) => {
                 const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1]); reader.onerror = () => reject(new Error('Could not read recorded audio')); reader.readAsDataURL(blob);
               });
               if (disposed) return;
               if (data.length > 650 * 1024) throw new Error('Audio exceeds the export size limit; choose a shorter range');
-              clip.data = data; clip.required = false; url = URL.createObjectURL(blob); record.textContent = 'Record again'; message.textContent = 'Recorded — ready to export';
+              url = URL.createObjectURL(blob); clip.data = data; clip.required = false; quietRecording = quiet;
+              record.textContent = 'Record again';
+              message.textContent = quiet ? 'Warning: recording is almost silent. Check the audio track or adjust the range; you can still export.' : 'Recorded — ready to export';
             } catch (error) { if (!disposed) message.textContent = error.message; }
-            finally { clip.busy = false; updateButtons(); }
+            finally {
+              closeContext(); if (cancel === abort) cancel = null;
+              clip.busy = false; updateButtons();
+            }
           });
           recorder.start(250);
           deadline = performance.now() + duration * 1000 - (firefoxCapture ? Math.min(30, duration * 100) : 0);
@@ -271,7 +300,8 @@ globalThis.SubplayerAudioEditor = function({ button, sectionTitle }) {
       if (!url || clip.busy) return;
       const link = document.createElement('a'); link.href = url; link.download = 'subplayer-audio.webm'; node.append(link); link.click(); link.remove();
     });
-    message.textContent = supported ? 'Record the selected range before exporting (up to 30 seconds)' : 'Video audio recording is unavailable in this browser or video';
+    range.title = 'Arrow keys: adjust by 50 ms. Shift + arrow keys: jump between sentences.';
+    message.textContent = unsupported || 'Record the selected range before exporting (up to 30 seconds)';
     updateButtons(); return clip;
   }
   return { audioClip };

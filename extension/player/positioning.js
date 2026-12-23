@@ -139,7 +139,8 @@ globalThis.SubplayerPositioning = function({ session, previewSelector, layoutDia
     // Firefox resolves lh against the unzoomed parent in thumbnail players.
     state.caption.style.setProperty('--two-lines', preview ? px(2 * parseFloat(state.caption.style.lineHeight)) : '');
     const leftInset = Math.max(0, session.appearance.leftOffset || 0);
-    const rightInset = Math.max(0, session.appearance.rightOffset || 0);
+    const transcriptInset = state.transcript.layout() / sx;
+    const rightInset = Math.max(transcriptInset, session.appearance.rightOffset || 0);
     if (!leftInset && !rightInset) {
       state.caption.style.width = session.appearance.width + '%';
       state.caption.style.left = (100 - session.appearance.width) / 2 + '%';
@@ -177,7 +178,7 @@ globalThis.SubplayerPositioning = function({ session, previewSelector, layoutDia
       const lines = Array.from(state.caption.querySelectorAll('.caption-row .caption-line'), line => line.getBoundingClientRect());
       const box = state.caption.getBoundingClientRect();
       const dx = Math.max(rect.left - Math.min(...lines.map(line => line.left)),
-        Math.min(rect.right - Math.max(...lines.map(line => line.right)), state.manual.x * rect.width));
+        Math.min(rect.right - transcriptInset * sx - Math.max(...lines.map(line => line.right)), state.manual.x * rect.width));
       const dy = Math.max(rect.top - box.top, Math.min(rect.bottom - box.bottom, state.manual.y * rect.height));
       if (state.press?.drag && Math.abs(dx) < 1 && Math.abs(dy) < 1) state.manual = null;
       else state.caption.style.translate = px(dx / sx) + ' ' + px(dy / sy);

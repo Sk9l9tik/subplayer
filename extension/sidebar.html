@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Subplayer — Transcript</title>
+  <style>
+    html,body { margin:0; background:#19191d; color-scheme:dark; overflow:hidden }
+    .transcript.native { inset:0; margin-inline:auto; width:min(259px,100%); border:0; border-radius:0; box-shadow:none; --highlight:#dbd129 }
+    .transcript.native.resized { width:100% }
+    .native header { gap:3px; padding:7px 6px }
+    .native .button { padding:4px }
+    .native .transcript-text { user-select:none }
+    .native .word::before { display:none }
+    .native .word:focus-visible { outline:1px dotted currentColor }
+    .native .transcript-row { gap:4px; padding-inline:3px }
+    @media (max-width:259px) {
+      .native header strong { font-size:14px }
+      .native .transcript-row .timestamp { min-width:42px; font-size:11px }
+      .native .transcript-row[aria-current] .timestamp:before { content:none }
+    }
+  </style>
+  <script defer src="preferences.js"></script>
+  <script defer src="ui/styles.js"></script>
+  <script defer src="subtitles/renderer.js"></script>
+  <script defer src="ui/transcript.js"></script>
+  <script defer src="sidebar.js"></script>
+</head>
+<body></body>
+</html>

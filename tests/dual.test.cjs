@@ -60,6 +60,40 @@ test('dual native tracks update independently, keep language context, and restor
   } finally { await browser.close(); }
 });
 
+test('dual selection uses track identity even when two tracks share a language', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<video style="width:800px;height:450px"></video>');
+    await page.evaluate(() => {
+      const make = (label, language, text, mode = 'disabled') => Object.assign(new EventTarget(), {
+        kind: 'subtitles', label, language, mode, cues: [{ text }], activeCues: [{ text }]
+      });
+      window.en = make('English', 'en', 'Primary English', 'showing');
+      window.ru = make('Russian', 'ru', 'Standard Russian');
+      window.sdh = make('Russian SDH', 'ru', 'Accessible Russian');
+      window.trackList = Object.assign(new EventTarget(), { 0: en, 1: ru, 2: sdh, length: 3 });
+      Object.defineProperty(document.querySelector('video'), 'textTracks', { value: trackList });
+    });
+    await inject(page, 'off');
+    const available = () => page.evaluate(async () => (await window.extensionMessage({ action: 'subtitleTracks' })).tracks);
+    const initial = await available();
+    assert.deepEqual(initial.map(track => track.label), ['Russian', 'Russian SDH']);
+    assert.notEqual(initial[0].value, initial[1].value);
+    await language(page, initial[1].value);
+    await page.getByRole('button', { name: 'Accessible', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Standard', exact: true }).count(), 0);
+    await page.evaluate(() => { sdh.mode = 'showing'; trackList.dispatchEvent(new Event('change')); });
+    assert.deepEqual((await available()).map(track => track.label), ['English', 'Russian']);
+    assert.equal(await page.locator('.caption-row').count(), 1, 'a selected secondary track must not duplicate the new primary');
+    await language(page, initial[0].value);
+    await page.getByRole('button', { name: 'Standard', exact: true }).waitFor();
+    await page.evaluate(() => { trackList[1] = sdh; trackList.length = 2; trackList.dispatchEvent(new Event('removetrack')); });
+    assert.deepEqual((await available()).map(track => track.label), ['English']);
+    assert.equal(await page.locator('.caption-row').count(), 1);
+  } finally { await browser.close(); }
+});
+
 test('supported bilingual DOM captions stay separate, update and yield to imported subtitles', async () => {
   const browser = await launch();
   try {
@@ -106,7 +140,7 @@ test('automatic dual DOM subtitles group site language rows and follow visibilit
     assert.equal(await page.getByRole('button', { name: 'Otra', exact: true }).count(), 0);
     await page.getByRole('button', { name: 'первая', exact: true }).click();
     assert.equal(await page.evaluate(() => window.paused), true);
-    assert.equal(await page.evaluate(() => window.requests.find(r => r.action === 'lookup').sentence), 'Русская первая.\nРусская вторая.');
+    assert.equal(await page.evaluate(() => window.requests.find(r => r.action === 'lookup').sentence), 'Русская первая.');
     await page.keyboard.press('Escape');
     await page.locator('.sub-ru').evaluateAll(rows => rows.forEach(row => { row.hidden = true; }));
     await page.getByRole('button', { name: 'Otra', exact: true }).waitFor();

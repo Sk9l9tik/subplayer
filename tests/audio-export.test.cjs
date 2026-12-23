@@ -49,8 +49,54 @@ test('quick export uses timestamped context without a form, guards repeats and s
     await card.press('Control+Shift+Enter');
     await page.waitForFunction(() => window.exportResolvers.length === 2);
     await page.evaluate(() => window.exportResolvers[1]({ ok: true }));
-    await card.getByText('Exported', { exact: true }).waitFor();
+    await page.locator('.anki-notice', { hasText: 'Exported to Anki' }).waitFor();
     assert.equal(await card.getByRole('button', { name: 'Edit last Anki card', exact: true }).count(), 0);
+  } finally { await browser.close(); }
+});
+
+test('matching notes can be updated, with source tags and a temporary undo outside the form', async () => {
+  const { browser, page } = await fixture();
+  try {
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => {
+      document.querySelector('video').insertAdjacentHTML('afterend', '<div id="owner"><div id="channel-name"><a>Test Creator</a></div></div>');
+      window.settingsChanged({ enghelperSettings: { newValue: { ankiMode: 'dialog' } } }, 'local');
+      window.browser.runtime.sendMessage = async message => {
+        requests.push(message);
+        if (message.action === 'checkAnki') return { ok: true, result: { notes: [{ noteId: 17, word: 'Selected', sentence: 'Old sentence.' }] } };
+        if (message.action === 'export') return { ok: true, result: { updated: true, undoToken: 'test-token' } };
+        return { ok: true, result: {} };
+      };
+    });
+    await page.getByRole('button', { name: 'Selected', exact: true }).click();
+    await page.locator('.anki-status', { hasText: 'In Anki · 1' }).waitFor();
+    assert.equal(await page.locator('.hero .anki-status + .anki').textContent(), 'Update');
+    await page.locator('.hero .anki').click();
+    await page.locator('.picture-option input').uncheck();
+    await page.getByRole('button', { name: 'Update', exact: true }).click();
+    await page.locator('.anki-notice').getByRole('button', { name: 'Undo' }).click();
+    const exported = await page.evaluate(() => requests.find(m => m.action === 'export'));
+    assert.equal(exported.updateNoteId, 17);
+    assert.deepEqual(exported.tags, ['Channel::Test_Creator', 'Video::Fixture']);
+    assert.deepEqual(await page.evaluate(() => requests.at(-1)), { action: 'undoExport', id: 'test-token' });
+  } finally { await browser.close(); }
+});
+
+test('Anki form sends only filled custom fields, independent of built-in text fields', async () => {
+  const { browser, page } = await fixture();
+  try {
+    await page.evaluate(() => window.settingsChanged({ enghelperSettings: { newValue: { ankiCustomFields: ['My notes', 'Optional'] } } }, 'local'));
+    await page.getByRole('button', { name: '+ Anki', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+    await panel.getByText('Additional fields', { exact: true }).click();
+    await panel.getByLabel('My notes', { exact: true }).fill('first\n<second>');
+    assert.equal(await panel.getByLabel('Optional', { exact: true }).inputValue(), '');
+    await panel.getByLabel('Attach screenshot (if available)', { exact: true }).uncheck();
+    await panel.getByRole('button', { name: 'Export', exact: true }).click();
+    await page.waitForFunction(() => window.exportResolvers.length === 1);
+    const request = await page.evaluate(() => requests.find(message => message.action === 'export'));
+    assert.equal(request.word, 'Selected');
+    assert.deepEqual(request.customFields, [{ field: 'My notes', value: 'first\n<second>' }]);
   } finally { await browser.close(); }
 });
 

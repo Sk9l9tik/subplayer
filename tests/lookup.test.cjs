@@ -462,6 +462,63 @@ test('model fills only missing fields and Yandex marks the inflected phrase', as
   assert.deepEqual([...result.modelFields], ['translation']);
 });
 
+test('role-specific model lists and prompts work without a global model and tolerate a partial failure', async () => {
+  const requests = [];
+  const api = setup(async (url, options) => {
+    if (!options.body) return yandexReply();
+    const { model, messages } = JSON.parse(options.body);
+    const { requested } = JSON.parse(messages[1].content);
+    requests.push({ model, requested, prompt: messages[0].content });
+    if (model === 'bad') return routerReply({ definition: '' });
+    return routerReply(Object.fromEntries(requested.map(field => [field, 'result-' + field])));
+  });
+  const settings = api.settings({ openRouterKey: 'key', wordProvider: 'model',
+    translationModels: 'translator', definitionModels: 'bad; teacher', phraseModels: 'linguist',
+    translationPrompt: 'short translations', definitionPrompt: 'easy definitions', phrasePrompt: 'simple examples',
+    contextPrompt: 'describe the clues', grammarPrompt: 'describe the tense' });
+  const result = await api.lookup(message, null, settings);
+  assert.equal(result.translation, 'result-translation');
+  assert.equal(result.definition, 'result-definition');
+  assert.deepEqual([...result.modelFields], ['translation', 'definition']);
+  assert.equal(result.phraseModelReady, true);
+  assert.match(requests.find(r => r.model === 'translator').prompt, /short translations/);
+  assert.match(requests.find(r => r.model === 'teacher').prompt, /easy definitions/);
+  await api.retranslate(message, null, settings);
+  assert.equal(requests.at(-1).model, 'translator');
+  assert.match(requests.at(-1).prompt, /short translations/);
+  const context = await api.explainContext(message, settings);
+  assert.equal(requests.at(-1).model, 'teacher');
+  assert.match(requests.at(-1).prompt, /describe the clues/);
+  assert.equal(context.explanation, 'result-explanation');
+  assert.equal(context.lemma, 'result-lemma');
+  assert.equal(context.inflection, 'result-inflection');
+  assert.equal((await api.explainGrammar(message, settings)).grammar, 'result-grammar');
+  assert.equal(requests.at(-1).model, 'linguist');
+  assert.match(requests.at(-1).prompt, /describe the tense/);
+  await api.explainPhrase({ word: 'end up', sentence: 'We ended up here.' }, settings);
+  assert.equal(requests.at(-1).model, 'linguist');
+  assert.match(requests.at(-1).prompt, /simple examples/);
+  const partial = await api.lookup(message, null, api.settings({ ...settings, definitionModels: 'bad' }));
+  assert.equal(partial.translation, 'result-translation');
+  assert.equal(partial.definition, '');
+  assert.match(partial.warning, /definition/);
+});
+
+test('analysis needs a sentence, valid settings and a complete structured answer; preview exposes morphology', async () => {
+  let calls = 0;
+  const api = setup(async () => { calls++; return routerReply({ explanation: 'incomplete' }); });
+  const local = api.localResult({ word: 'went' }, { lemma: 'go', inflection: 'past' });
+  assert.deepEqual([local.lemma, local.surface, local.inflection], ['go', 'went', 'past']);
+  assert.equal(api.localResult({ word: 'walked' }, { word: 'walk' }).lemma, 'walk');
+  assert.throws(() => api.settings({ phraseModels: 'not valid' }), /model list/);
+  assert.throws(() => api.settings({ grammarPrompt: 'x'.repeat(4097) }), /grammarPrompt/);
+  await assert.rejects(api.explainContext(message, api.settings()), /API key and model/);
+  await assert.rejects(api.explainGrammar({ word: 'hello' }, configured(api)), /Sentence/);
+  assert.equal(calls, 0);
+  await assert.rejects(api.explainContext(message, configured(api)), /invalid or incomplete/);
+  assert.equal(calls, 2);
+});
+
 test('phrasal analysis uses context, retries incomplete explanations and respects component settings', async () => {
   const phrase = { word: 'end up', surface: 'ended up', sentence: 'We ended up staying until eight.' };
   const requests = [];

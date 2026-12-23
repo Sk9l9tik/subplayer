@@ -40,6 +40,7 @@ test('manifest modules integrate site drag, fullscreen, highlight colors and loc
     assert.equal(await color(), 'rgb(18, 52, 86)');
     assert.ok(await page.evaluate(() => performance.getEntriesByName('subplayer:click-to-card').at(-1).duration >= 0));
     await page.locator('.word').last().click({ modifiers: ['Shift'] });
-    assert.equal(await color(), 'rgb(101, 67, 33)');
+    assert.ok(await page.locator('.word.selected').count() > 1);
+    assert.equal(await color(), 'rgb(18, 52, 86)', 'phrase selection uses the same color as a single word');
   } finally { await browser.close(); }
 });

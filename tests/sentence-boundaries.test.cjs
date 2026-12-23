@@ -31,8 +31,15 @@ async function withRange(fixture, check) {
     const selected = words.nth(fixture.occurrence || 0);
     if (fixture.syntheticClick) await selected.evaluate(node => node.click());
     else await selected.click();
+    const context = await page.locator('.menu .context').textContent();
+    if (fixture.beforeMark !== undefined) {
+      assert.equal(await page.locator('.context mark').evaluate(mark => mark.previousSibling.textContent), fixture.beforeMark);
+    }
     await page.getByRole('button', { name: '+ Anki', exact: true }).click();
-    await check(page.getByRole('dialog', { name: 'Anki Export', exact: true }), page);
+    const panel = page.getByRole('dialog', { name: 'Anki Export', exact: true });
+    assert.equal(context, await panel.locator('[name=sentence]').inputValue(), 'card and Anki show the same sentence');
+    assert.equal(await page.evaluate(() => window.lookupRequests[0].sentence), context, 'lookup uses the displayed sentence');
+    await check(panel, page);
   } finally { await browser.close(); }
 }
 
@@ -42,11 +49,11 @@ async function assertRange(panel, start, end, sentence) {
   assert.equal(await panel.locator('[name=sentence]').inputValue(), sentence);
 }
 
-test('initial selection covers 2.5 seconds either side of the clicked word within a long sentence', async () => {
+test('initial selection uses whole word boundaries around the clicked word within a long sentence', async () => {
   const text = 'First alpha beta gamma target delta epsilon zeta last.';
-  const wordTime = 10 + (text.indexOf('target') + 'target'.length / 2) / text.length * 20;
+  const time = at => 10 + at / text.length * 20;
   await withRange({ now: 11, duration: 40, word: 'target', cues: [[10, 30, text]] }, async panel => {
-    await assertRange(panel, wordTime - 2.5, wordTime + 2.5, text);
+    await assertRange(panel, time(text.indexOf('gamma')), time(text.indexOf(' epsilon')), text);
     await panel.getByRole('button', { name: 'Zoom out', exact: true }).click();
     await panel.getByRole('button', { name: text, exact: true }).click();
     await assertRange(panel, 10, 30, text);
@@ -56,35 +63,45 @@ test('initial selection covers 2.5 seconds either side of the clicked word withi
 test('initial word window clips at the beginning and end of its sentence', async () => {
   const text = 'First alpha beta gamma target delta epsilon zeta last.';
   await withRange({ now: 11, duration: 40, word: 'First', cues: [[10, 30, text]] }, async panel => {
-    const wordTime = 10 + 'First'.length / 2 / text.length * 20;
-    await assertRange(panel, 10, wordTime + 2.5, text);
+    await assertRange(panel, 10, 10 + text.indexOf(' beta') / text.length * 20, text);
   });
   await withRange({ now: 11, duration: 40, word: 'last', cues: [[10, 30, text]] }, async panel => {
-    const wordTime = 10 + (text.indexOf('last.') + 'last'.length / 2) / text.length * 20;
-    await assertRange(panel, wordTime - 2.5, 30, text);
+    await assertRange(panel, 10 + text.indexOf('zeta') / text.length * 20, 30, text);
   });
 });
 
 test('initial word window selects the clicked repeated occurrence rather than the first or playback time', async () => {
   const text = 'target alpha beta gamma target delta epsilon zeta last.';
-  const wordTime = 10 + (text.lastIndexOf('target') + 'target'.length / 2) / text.length * 20;
+  const time = at => 10 + at / text.length * 20;
   await withRange({ now: 11, duration: 40, word: 'target', occurrence: 1, cues: [[10, 30, text]] }, async panel => {
-    await assertRange(panel, wordTime - 2.5, wordTime + 2.5, text);
+    await assertRange(panel, time(text.indexOf('gamma')), time(text.indexOf(' epsilon')), text);
   });
 });
 
 test('initial word window cannot enter adjacent sentences sharing its subtitle cue', async () => {
   const text = 'Before. This sentence contains target and keeps going for a while. After.';
   const sentence = 'This sentence contains target and keeps going for a while.';
-  const wordTime = (text.indexOf('target') + 'target'.length / 2) / text.length * 30;
+  const time = at => at / text.length * 30;
   await withRange({ now: 1, duration: 40, word: 'target', cues: [[0, 30, text]] }, async panel => {
-    await assertRange(panel, wordTime - 2.5, wordTime + 2.5, sentence);
+    const start = Number(await panel.getByLabel('Audio start').inputValue());
+    const end = Number(await panel.getByLabel('Audio end').inputValue());
+    assert.ok(start >= time(text.indexOf('This')) && start < time(text.indexOf('target')));
+    assert.ok(end > time(text.indexOf('target') + 'target'.length) && end <= time(text.indexOf('After.')));
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), sentence);
+  });
+});
+
+test('dictionary context joins a split sentence and marks the clicked repetition only', async () => {
+  await withRange({ now: 3, word: 'target', beforeMark: 'One target and another ', cues: [
+    [0, 2, 'Before. One target and'], [2, 4, 'another target. After.']
+  ] }, async panel => {
+    assert.equal(await panel.locator('[name=sentence]').inputValue(), 'One target and another target.');
   });
 });
 
 test('initial word window remains valid when a subtitle extends past the media end', async () => {
   await withRange({ now: 3, duration: 5, word: 'last', cues: [[2, 30, 'Selected sentence with last.']] }, async panel => {
-    await assertRange(panel, 2.5, 5, 'Selected sentence with last.');
+    await assertRange(panel, 2, 5, 'Selected sentence with last.');
   });
 });
 
@@ -93,7 +110,7 @@ test('trailing unpunctuated cue remains selectable and expandable with synchroni
     await assertRange(panel, 2, 4, 'Selected fragment');
     await panel.getByLabel('Audio start').press('Home');
     await assertRange(panel, 0, 4, 'Before. Selected fragment');
-    await panel.getByLabel('Audio start').press('ArrowRight');
+    await panel.getByLabel('Audio start').press('Shift+ArrowRight');
     await assertRange(panel, 2, 4, 'Selected fragment');
   });
 });
@@ -106,14 +123,12 @@ test('active fragment before a subtitle gap does not select an unrelated future 
   });
 });
 
-test('overlapping subtitle cues keep complete sentence context with a bounded initial word clip', async () => {
+test('overlapping subtitle cues isolate the clicked sentence while preserving the audio window', async () => {
   await withRange({ now: 3, cues: [[0, 4, 'Selected sentence.'], [2, 6, 'Overlapping.']] }, async panel => {
-    const wordTime = 'Selected'.length / 2 / 'Selected sentence.'.length * 4;
-    await assertRange(panel, 0, wordTime + 2.5, 'Selected sentence. Overlapping.');
+    await assertRange(panel, 0, 4, 'Selected sentence.');
   });
   await withRange({ now: 3, cues: [[0, 6, 'Longer first cue.'], [2, 4, 'Nested second cue.']] }, async panel => {
-    const wordTime = 'Longer'.length / 2 / 'Longer first cue.'.length * 6;
-    await assertRange(panel, 0, wordTime + 2.5, 'Longer first cue. Nested second cue.');
+    await assertRange(panel, 0, 6, 'Longer first cue.');
   });
 });
 
@@ -135,7 +150,7 @@ test('an unpunctuated subtitle stream can be selected in short coherent cue-alig
 test('multiple sentences in one timed cue use estimated syntactic boundaries', async () => {
   await withRange({ now: 1, cues: [[0, 4, 'Selected sentence. Another sentence.'], [4, 6, 'After.']] }, async panel => {
     await assertRange(panel, 0, 2.11111111111111, 'Selected sentence.');
-    await panel.getByLabel('Audio end').press('ArrowRight');
+    await panel.getByLabel('Audio end').press('Shift+ArrowRight');
     await assertRange(panel, 0, 4, 'Selected sentence. Another sentence.');
     await panel.getByLabel('Audio end').press('End');
     await assertRange(panel, 0, 6, 'Selected sentence. Another sentence. After.');
@@ -158,15 +173,13 @@ test('clicking a repeated word in the second active cue keeps that occurrence', 
     [0, 10, 'First target sentence.'],
     [2, 12, 'Second target sentence.']
   ] }, async panel => {
-    const wordTime = 2 + ('Second '.length + 'target'.length / 2) / 'Second target sentence.'.length * 10;
-    await assertRange(panel, wordTime - 2.5, wordTime + 2.5, 'First target sentence. Second target sentence.');
+    await assertRange(panel, 2, 12, 'Second target sentence.');
   });
 });
 
 test('rolling caption exports use the reconstructed sentence rather than the raw current window', async () => {
   await withRange({ now: 5, cues: [[0, 2, 'We need to'], [2, 4, 'need to get'], [4, 6, 'to get home.']] }, async panel => {
-    const wordTime = 4 + 'to'.length / 2 / 'to get home.'.length * 2;
-    await assertRange(panel, wordTime - 2.5, 6, 'We need to get home.');
+    await assertRange(panel, 0, 6, 'We need to get home.');
     assert.equal(await panel.locator('.audio-marker').count(), 1);
     assert.equal(await panel.locator('.audio-marker').getAttribute('title'), 'We need to get home.');
   });

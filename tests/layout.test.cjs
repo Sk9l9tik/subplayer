@@ -34,7 +34,7 @@ test('wrapped backgrounds join and bottom captions clear visible player controls
       await page.evaluate(value => window.storageChanged({ subtitleAppearance: { newValue: value } }, 'local'), settings);
       const boxes = await page.locator('.caption-line').evaluate(el => Array.from(el.getClientRects(), r => ({ top: r.top, bottom: r.bottom })));
       assert.ok(boxes.length >= 2);
-      for (let i = 1; i < boxes.length; i++) assert.ok(Math.abs(boxes[i].top - boxes[i - 1].bottom) <= 1, `line fragments must meet for ${JSON.stringify(settings)}`);
+      for (let i = 1; i < boxes.length; i++) assert.ok(Math.abs(boxes[i].top - boxes[i - 1].bottom) <= 0.1, `line fragments must meet for ${JSON.stringify(settings)}`);
     }
     await page.evaluate(() => window.storageChanged({ subtitleAppearance: { newValue: { lineHeight: 1.35 } } }, 'local'));
     assert.ok((await caption.boundingBox()).y + (await caption.boundingBox()).height <= (await controls.boundingBox()).y, 'captions must clear controls');

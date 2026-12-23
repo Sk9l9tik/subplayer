@@ -32,19 +32,25 @@
     let manualTrack = null;
     let siteTrackDetected = false;
     let trackChangeListener = null;
-    let lastTrackIdentity = '';
+    const trackKeys = new WeakMap();
     let domSecondary = '';
     let forceSuppression = false;
     const domCues = [];
-    let domCue = null, lastDomTime = null, domSource = '';
-    let youtubeIdentity = '', youtubeLanguage = '', youtubeUrl = '', youtubeEntryTime = -1;
-    let youtubeCues = [], youtubeRequest = null, youtubePending = null, youtubeGeneration = 0;
+    let domCue = null, domPublished = [], domObserved = '', domChangedAt = -Infinity, lastDomTime = null, domSource = '';
+    let youtubeIdentity = '', youtubeLanguage = '', youtubeUrl = '', youtubeEntryTime = -1, youtubeMetadataAt = -Infinity;
+    let youtubeCues = [], youtubeTranscript = [], youtubeRequest = null, youtubePending = null, youtubeGeneration = 0;
+    const youtubeTried = new Set();
 
     function clearYoutubeCues() {
       youtubeGeneration += 1;
       if (youtubeRequest) youtubeRequest.abort();
       youtubeRequest = null; youtubePending = null;
-      youtubeUrl = ''; youtubeCues = []; youtubeEntryTime = -1;
+      youtubeUrl = ''; youtubeCues = []; youtubeTranscript = [];
+    }
+    function resetYoutube(identity = '') {
+      clearYoutubeCues();
+      youtubeIdentity = identity; youtubeLanguage = ''; youtubeEntryTime = -1; youtubeMetadataAt = -Infinity;
+      youtubeTried.clear();
     }
     function currentYoutubeIdentity() {
       if (!binding || !binding.player || !binding.player.matches('.html5-video-player') ||
@@ -68,17 +74,50 @@
     function timedLanguage(url) {
       return (url.searchParams.get('tlang') || url.searchParams.get('lang') || '').split(/[-_]/)[0].toLowerCase();
     }
+    function timedUrl(value, id) {
+      if (typeof value !== 'string' || value.length > 16384) return null;
+      try {
+        const url = new URL(value, root.location.origin);
+        return url.origin === root.location.origin && url.pathname === '/api/timedtext' &&
+          !url.username && !url.password && !url.searchParams.has('sq') && url.searchParams.get('v') === id ? url : null;
+      } catch (_) { return null; }
+    }
+    function metadataUrl(id, language) {
+      // Firefox content scripts see the page's player API through its unwrapped object.
+      const player = binding.player.wrappedJSObject || binding.player;
+      let response;
+      try { response = player.getPlayerResponse?.(); } catch (_) { }
+      for (const current of [() => response, () => (root.wrappedJSObject || root).ytInitialPlayerResponse]) {
+        try {
+          const data = current();
+          if (data?.videoDetails?.videoId !== id) continue;
+          const info = data.captions?.playerCaptionsTracklistRenderer;
+          const tracks = info?.captionTracks;
+          if (!Array.isArray(tracks)) continue;
+          const audio = info.audioTracks?.[info.defaultAudioTrackIndex || 0];
+          const index = audio?.defaultCaptionTrackIndex;
+          const order = Number.isInteger(index) && index >= 0 && index < tracks.length ? [index] : [];
+          for (let i = 0; i < Math.min(tracks.length, 100); i += 1) if (i !== index) order.push(i);
+          for (const i of order) {
+            const url = timedUrl(tracks[i]?.baseUrl, id);
+            if (url && (!language || timedLanguage(url) === language) && !youtubeTried.has(url.href)) return url.href;
+          }
+        } catch (_) { }
+      }
+      return '';
+    }
     function syncYoutube(entries) {
       const identity = currentYoutubeIdentity();
       if (identity !== youtubeIdentity) {
-        clearYoutubeCues(); clearDomCues(); youtubeIdentity = identity; youtubeLanguage = '';
+        resetYoutube(identity); clearDomCues(domObserved);
       }
       if (!identity || !enabled || disposed) return;
       const language = menuLanguage();
       if (language !== youtubeLanguage) {
         youtubeLanguage = language;
         if (youtubeUrl && language !== timedLanguage(new URL(youtubeUrl))) clearYoutubeCues();
-        clearDomCues();
+        youtubeTried.clear(); youtubeEntryTime = -1; youtubeMetadataAt = -Infinity;
+        clearDomCues(domObserved);
         entries = null;
       }
       const id = identity.split('\n')[0];
@@ -86,19 +125,23 @@
       let latest = null;
       entries.slice(-300).forEach(function(entry) {
         if (entry.startTime < youtubeEntryTime) return;
-        let url;
-        try { url = new URL(entry.name); } catch (_) { return; }
-        if (url.origin !== root.location.origin || url.pathname !== '/api/timedtext' || url.searchParams.get('v') !== id) return;
-        if (youtubeLanguage && timedLanguage(url) !== youtubeLanguage) return;
-        if (!latest || entry.startTime >= latest.startTime) latest = entry;
+        const url = timedUrl(entry.name, id);
+        if (!url || youtubeLanguage && timedLanguage(url) !== youtubeLanguage) return;
+        if (!latest || entry.startTime >= latest.time) latest = { url: url.href, time: entry.startTime };
       });
-      if (!latest) return;
-      youtubeEntryTime = latest.startTime;
-      if (latest.name === youtubeUrl) return;
-      if (youtubeUrl) clearDomCues();
-      const entryTime = youtubeEntryTime;
+      let url = '';
+      if (latest) {
+        youtubeEntryTime = latest.time;
+        if (latest.url !== youtubeUrl) url = latest.url;
+      } else if (!youtubeUrl && Date.now() - youtubeMetadataAt >= 500) {
+        youtubeMetadataAt = Date.now();
+        url = metadataUrl(id, language);
+      }
+      if (!url || youtubeTried.has(url) || youtubeTried.size >= 40) return;
+      youtubeTried.add(url);
+      if (youtubeUrl) clearDomCues(domObserved);
       clearYoutubeCues();
-      youtubeEntryTime = entryTime; youtubeUrl = latest.name;
+      youtubeUrl = url;
       const generation = youtubeGeneration;
       const controller = new root.AbortController();
       youtubeRequest = controller;
@@ -121,36 +164,57 @@
       }).then(function(text) {
         if (generation !== youtubeGeneration || !enabled || disposed || identity !== currentYoutubeIdentity()) return;
         if (text.length <= 2 * 1024 * 1024) youtubeCues = root.SubplayerSubtitles.parseYoutube(text);
-        if (youtubeCues.length) refreshText();
+        if (youtubeCues.length) {
+          youtubeTranscript = root.SubplayerSubtitles.sentences(youtubeCues);
+          refreshText();
+        }
       }).catch(function() { }).finally(function() {
         root.clearTimeout(timeout);
-        if (youtubeRequest === controller) youtubeRequest = null;
+        if (youtubeRequest === controller) { youtubeRequest = null; youtubePending = null; }
       });
     }
 
-    function clearDomCues() {
-      domCues.length = 0; domCue = null; lastDomTime = null;
+    function clearDomCues(observed = '') {
+      domCues.length = 0; domCue = null; domPublished = []; domObserved = observed; domChangedAt = -Infinity; lastDomTime = null;
       domSource = video.currentSrc || video.getAttribute('src') || '';
     }
+    function domRows(end) {
+      if (!domCue || !Number.isFinite(end) || end <= domCue.start) return [];
+      return root.SubplayerSubtitles.sentences([{ ...domCue, end: end, estimated: true }]);
+    }
+    function hasDomCue(cue) {
+      return domCues.some(previous => previous.text === cue.text &&
+        Math.min(previous.end, cue.end) > Math.max(previous.start, cue.start));
+    }
     function finishDomCue(end) {
-      if (domCue && end > domCue.start) {
-        domCues.push({ start: domCue.start, end: end, text: domCue.text, estimated: true });
-        if (domCues.length >= 5000) domCues.shift();
-      }
-      domCue = null;
+      for (const cue of domRows(end)) if (!hasDomCue(cue)) domCues.push(cue);
+      if (domCues.length > 5000) domCues.splice(0, domCues.length - 5000);
+      domCue = null; domPublished = [];
     }
     function observeDom(text) {
       const source = video.currentSrc || video.getAttribute('src') || '';
-      if (source !== domSource) clearDomCues();
+      if (source !== domSource) clearDomCues(domObserved);
       const now = video.currentTime;
-      if (!Number.isFinite(now) || now < 0) return;
-      if (video.seeking) { finishDomCue(lastDomTime); lastDomTime = null; return; }
-      text = String(text || '').trim().slice(0, MAX_TEXT);
+      if (!Number.isFinite(now) || now < 0 || video.seeking) return;
       if (lastDomTime !== null && (now < lastDomTime || now - lastDomTime > 2)) {
         finishDomCue(lastDomTime); lastDomTime = null;
       }
-      if (domCue && domCue.text !== text) finishDomCue(now);
-      if (text && !domCue) domCue = { start: lastDomTime === null ? Math.max(0, now - 2) : now, text: text };
+      text = text.replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT);
+      if (text !== domObserved) {
+        const api = root.SubplayerSubtitles;
+        let rolled = domCue && text && api.rollCaption(domCue.text, text);
+        if (!rolled && domCue && text && now - domChangedAt < .55 && !api.terminal.test(domCue.text) &&
+            !domObserved.includes(' ') && !text.includes(' ')) rolled = domCue.text + ' ' + text;
+        domObserved = text; domChangedAt = now;
+        if (rolled && rolled.length <= MAX_TEXT) domCue.text = rolled;
+        else {
+          finishDomCue(now);
+          if (text) domCue = { start: lastDomTime === null ? Math.max(0, now - 2) : now, text: text };
+        }
+        // While a player is still adding words, only expose complete sentences.
+        const end = Math.min(Number.isFinite(video.duration) ? video.duration : Infinity, now + 2);
+        domPublished = domRows(end).filter(cue => api.terminal.test(cue.text) && !hasDomCue(cue));
+      }
       lastDomTime = now;
     }
 
@@ -176,7 +240,7 @@
       }
     }
     function cleanupBinding() {
-      clearDomCues(); clearYoutubeCues(); youtubeIdentity = ''; youtubeLanguage = '';
+      clearDomCues(); resetYoutube();
       if (!binding) return;
       binding.listeners.forEach(function(remove) { remove(); });
       binding.observers.forEach(function(observer) { observer.disconnect(); });
@@ -247,7 +311,7 @@
       }) || null;
     }
     function activeSiteTrack(candidates) {
-      if (!binding.player || !binding.player.querySelectorAll) return null;
+      if (!candidates.length || !binding?.player) return null;
       const options = Array.from(binding.player.querySelectorAll('[aria-selected="true"],[aria-checked="true"],[aria-current],[aria-pressed="true"],[class]')).filter(function(node) {
         const semantic = ['aria-selected', 'aria-checked', 'aria-current', 'aria-pressed'].some(function(name) { return node.getAttribute(name) === 'true' || name === 'aria-current' && !!node.getAttribute(name); });
         const optionLike = /^(LI|OPTION|BUTTON)$/.test(node.tagName) || ['option', 'menuitemradio', 'radio'].includes(node.getAttribute('role'));
@@ -263,18 +327,29 @@
       }
       return null;
     }
-    function notifyTrackChange() {
-      const identity = selectedTrack ? trackLabel(selectedTrack.label) || trackLabel(selectedTrack.language) : '';
-      lastTrackIdentity = identity;
-      if (trackChangeListener) trackChangeListener(selectedTrack ? { label: selectedTrack.label || '', language: selectedTrack.language || '' } : null);
+    function trackLanguage(track) { return (track.language || '').toLowerCase().split(/[-_]/)[0]; }
+    function nativeTracks(candidates) {
+      const groups = new Map();
+      const entries = candidates.map(function(track) {
+        const parts = [track.kind, (track.language || '').toLowerCase().slice(0, 35), trackLabel(track.label).slice(0, 160)];
+        const group = JSON.stringify(parts);
+        if (!groups.has(group)) groups.set(group, new Set());
+        const used = groups.get(group);
+        if (trackKeys.has(track)) used.add(trackKeys.get(track));
+        return { track, parts, used };
+      });
+      return entries.map(function({ track, parts, used }) {
+        // Identically labelled tracks retain their own identities if a sibling is added or removed.
+        if (!trackKeys.has(track)) {
+          let index = 0;
+          while (used.has(index)) index += 1;
+          trackKeys.set(track, index); used.add(index);
+        }
+        return { track, value: 'track:' + JSON.stringify([...parts, trackKeys.get(track)]) };
+      });
     }
     function syncTracks() {
-      const list = video.textTracks;
-      const candidates = [];
-      for (let i = 0; list && i < list.length; i += 1) {
-        const track = list[i];
-        if (/^(subtitles|captions)$/.test(track.kind)) candidates.push(track);
-      }
+      const candidates = trackCandidates();
       restoreRemovedTracks(candidates);
       const english = function(track) { return /^en(?:[-_]|$)/i.test(track.language || ''); };
       const previousSelected = selectedTrack;
@@ -302,11 +377,14 @@
         const record = binding.modes.find(function(item) { return item.track === previousSelected; });
         if (record && record.original === 'showing' && previousSelected.mode === record.written) record.original = 'disabled';
       }
-      notifyTrackChange();
+      if (trackChangeListener) trackChangeListener(getSelectedTrack());
       const previousSecondary = secondaryTrack;
-      secondaryTrack = secondaryLanguage === 'off' || secondaryLanguage === 'auto' ? null : candidates.find(function(track) {
-        return track !== selectedTrack && (track.language || '').toLowerCase().split(/[-_]/)[0] === secondaryLanguage;
-      }) || null;
+      secondaryTrack = null;
+      if (secondaryLanguage.startsWith('track:')) {
+        secondaryTrack = nativeTracks(candidates).find(entry => entry.track !== selectedTrack && entry.value === secondaryLanguage)?.track || null;
+      } else if (secondaryLanguage !== 'off' && secondaryLanguage !== 'auto') {
+        secondaryTrack = candidates.find(track => track !== selectedTrack && trackLanguage(track) === secondaryLanguage) || null;
+      }
       if (previousSecondary && previousSecondary !== secondaryTrack && previousSecondary !== selectedTrack) {
         const record = binding.modes.find(function(item) { return item.track === previousSecondary; });
         if (record && record.original !== 'showing') {
@@ -388,6 +466,13 @@
         return node.closest(PLAYERS) === video.closest(PLAYERS) && scope.querySelectorAll('video').length === 1 && visible(node, opacitySensitive);
       });
     }
+    function domAlternatives(player) {
+      return collect('.player-subs .sub-line', player, true).map(function(node) {
+        const match = Array.from(node.classList).map(name => /^sub-([a-z]{2,3})$/i.exec(name)).find(Boolean);
+        const language = (match ? match[1] : node.getAttribute('lang') || '').toLowerCase().split(/[-_]/)[0];
+        return { language, text: serializeText(node).trim() };
+      }).filter(row => /^[a-z]{2,3}$/.test(row.language) && row.language !== 'en' && row.language !== 'off' && row.text);
+    }
     function readDom() {
       domSecondary = '';
       const player = binding.player;
@@ -403,18 +488,14 @@
         }).join('').trim().slice(0, MAX_TEXT);
       }
       if (secondaryLanguage === 'auto') {
-        const rows = collect('.player-subs .sub-line', player, true).map(function(node) {
-          const classLanguage = Array.from(node.classList).map(function(name) { return /^sub-([a-z]{2,3})$/i.exec(name); }).filter(Boolean)[0];
-          const language = (classLanguage ? classLanguage[1] : node.getAttribute('lang') || '').toLowerCase().split(/[-_]/)[0];
-          return { language: language, text: serializeText(node).trim() };
-        }).filter(function(row) { return row.language && row.language !== 'en' && row.text; });
+        const rows = domAlternatives(player);
         const language = rows.length && rows[0].language;
         if (language) domSecondary = rows.filter(function(row) { return row.language === language; }).map(function(row) { return row.text; }).join('\n').slice(0, MAX_TEXT);
       }
       nodes = collect('.player-subs .sub-line.sub-en', player).filter(function(node) { return serializeText(node).trim(); });
       if (nodes.length) {
         if (secondaryLanguage !== 'auto' && secondaryLanguage !== 'off' && secondaryLanguage !== 'en') {
-          domSecondary = collect('.player-subs .sub-line.sub-' + secondaryLanguage, player).map(serializeText).filter(function(text) { return text.trim(); }).join('\n').slice(0, MAX_TEXT);
+          domSecondary = domAlternatives(player).filter(row => row.language === secondaryLanguage).map(row => row.text).join('\n').slice(0, MAX_TEXT);
         }
         return nodes.map(serializeText).join('\n').slice(0, MAX_TEXT);
       }
@@ -481,17 +562,19 @@
         if (original) text = original;
       }
       if (loaded) clearDomCues(); else observeDom(text);
-      const secondary = text && text.trim() ? (loaded && secondaryLanguage !== 'auto' ? trackText(secondaryTrack) : domSecondary) : '';
+      const nativeSecondary = secondaryLanguage.startsWith('track:') || loaded && secondaryLanguage !== 'auto';
+      const secondary = text && text.trim() ? (nativeSecondary ? trackText(secondaryTrack) : domSecondary) : '';
       suppress(forceSuppression || loaded || !!(text && text.trim()));
       emit(text, secondary);
     }
     function bindEvents() {
-      listen(video, 'loadedmetadata', function() { clearDomCues(); refreshText(); });
-      listen(video, 'emptied', clearDomCues);
+      listen(video, 'loadedmetadata', function() { clearDomCues(domObserved); refreshText(); });
+      listen(video, 'emptied', function() { clearDomCues(domObserved); });
       listen(video, 'seeking', function() { finishDomCue(lastDomTime); lastDomTime = null; });
       listen(video, 'timeupdate', refreshText);
       listen(video, 'seeked', refreshText);
       listen(root, 'yt-navigate-finish', refreshText);
+      listen(root, 'yt-player-updated', refreshText);
       if (root.PerformanceObserver && currentYoutubeIdentity()) {
         const observer = new root.PerformanceObserver(function(list) {
           if (enabled && !disposed && !(selectedTrack && selectedTrack.cues && selectedTrack.cues.length)) syncYoutube(list.getEntries());
@@ -507,11 +590,14 @@
         binding.observers.push(observer);
       }
     }
-    function refresh() {
-      if (disposed) return;
-      const player = video.closest('.html5-video-player') || video.closest('.screen-player') ||
+    function playerForVideo() {
+      return video.closest('.html5-video-player') || video.closest('.screen-player') ||
         video.closest('.video-js') || video.closest('.jwplayer') || video.closest('.plyr') ||
         video.closest('.shaka-video-container') || video.closest('.dplayer') || video.closest('#pjsdiv') || video.parentElement;
+    }
+    function refresh() {
+      if (disposed) return;
+      const player = playerForVideo();
       if (!binding || binding.player !== player) {
         cleanupBinding();
         binding = { player: player, listeners: [], observers: [], styleRecords: [], modes: [], trackElements: new Set(), hookedTracks: new Set(), youtubeAttempted: false };
@@ -545,7 +631,7 @@
       cleanupBinding();
     }
     function setSecondaryLanguage(value) {
-      secondaryLanguage = value === 'auto' ? 'auto' : typeof value === 'string' && /^[a-z]{2,3}$/.test(value) ? value : 'off';
+      secondaryLanguage = typeof value === 'string' && (/^(?:auto|[a-z]{2,3})$/.test(value) || value.startsWith('track:')) ? value : 'off';
       refreshText();
     }
     function setPreferredTrack(value) {
@@ -555,11 +641,19 @@
     function getSelectedTrack() {
       return selectedTrack ? { label: selectedTrack.label || '', language: selectedTrack.language || '' } : null;
     }
-    function getSelectedCues() {
+    // A stable source lets the open transcript skip rescanning the entire track on every timeupdate.
+    function transcriptSource() {
+      const native = selectedTrack?.cues;
+      if (enabled && native?.length) return { source: selectedTrack, count: native.length, last: native[native.length - 1] };
+      syncYoutube();
+      if (youtubeTranscript.length) return { source: youtubeTranscript, count: youtubeTranscript.length };
+      return { source: domPublished.at(-1), count: domCues.length + domPublished.length, last: domCues.at(-1), partial: true };
+    }
+    function getSelectedCues({ transcript = false } = {}) {
       if (!enabled || disposed || !binding) return [];
       const cues = selectedTrack && selectedTrack.cues;
       const result = [];
-      for (let i = 0; cues && i < cues.length && i < 5000; i += 1) {
+      for (let i = 0; cues && i < cues.length && i < 20000; i += 1) {
         const cue = cues[i];
         const text = cueText(cue).trim();
         if (text && Number.isFinite(cue.startTime) && Number.isFinite(cue.endTime) && cue.endTime > cue.startTime)
@@ -567,14 +661,10 @@
       }
       if (cues && cues.length) return result;
       syncYoutube();
-      if (youtubeCues.length) return youtubeCues.map(function(cue) { return { ...cue }; });
-      observeDom(readDom());
-      domCues.forEach(function(cue) { result.push({ ...cue }); });
-      if (domCue) {
-        const end = Math.min(Number.isFinite(video.duration) ? video.duration : Infinity, video.currentTime + 2);
-        if (end > domCue.start) result.push({ start: domCue.start, end: end, text: domCue.text, estimated: true });
-      }
-      return result.sort(function(a, b) { return a.start - b.start || a.end - b.end; });
+      if (youtubeCues.length) return (transcript ? youtubeTranscript : youtubeCues).map(function(cue) { return { ...cue }; });
+      const end = Math.min(Number.isFinite(video.duration) ? video.duration : Infinity, video.currentTime + 2);
+      const current = transcript ? domPublished : domRows(end).filter(cue => !hasDomCue(cue));
+      return [...domCues, ...current].map(cue => ({ ...cue })).sort(function(a, b) { return a.start - b.start || a.end - b.end; });
     }
     async function whenCuesReady() {
       if (!enabled || disposed || selectedTrack && selectedTrack.cues && selectedTrack.cues.length) return;
@@ -589,6 +679,23 @@
       const list = video.textTracks, candidates = [];
       for (let i = 0; list && i < list.length; i += 1) if (/^(subtitles|captions)$/.test(list[i].kind)) candidates.push(list[i]);
       return candidates;
+    }
+    function getSecondaryTracks() {
+      const candidates = trackCandidates();
+      const showing = candidates.filter(track => track.mode === 'showing');
+      const primary = enabled && candidates.includes(selectedTrack) ? selectedTrack : activeSiteTrack(candidates) ||
+        showing.find(track => trackLanguage(track) === 'en') || showing[0] ||
+        candidates.find(track => track === selectedTrack || trackLanguage(track) === 'en') || candidates[0];
+      const tracks = nativeTracks(candidates).filter(entry => entry.track !== primary).map(function({ track, value }) {
+        return { value, language: trackLanguage(track), label: (track.label || track.language || '').trim().slice(0, 160) };
+      });
+      const player = binding?.player || playerForVideo();
+      if (!primary?.cues?.length && collect('.player-subs .sub-line.sub-en', player).some(node => serializeText(node).trim())) {
+        for (const language of new Set(domAlternatives(player).map(row => row.language))) {
+          tracks.push({ value: language, language, label: '' });
+        }
+      }
+      return tracks;
     }
     function getTrackControlState() {
       const candidates = trackCandidates();
@@ -607,7 +714,7 @@
       if (trackChangeListener) trackChangeListener(getSelectedTrack());
     }
     refresh();
-    return { setEnabled: setEnabled, setSecondaryLanguage: setSecondaryLanguage, setPreferredTrack: setPreferredTrack, getSelectedTrack: getSelectedTrack, getSelectedCues: getSelectedCues, whenCuesReady: whenCuesReady, getTrackControlState: getTrackControlState, cycleTrack: cycleTrack, setTrackChangeListener: setTrackChangeListener, refresh: refresh, dispose: dispose };
+    return { setEnabled: setEnabled, setSecondaryLanguage: setSecondaryLanguage, setPreferredTrack: setPreferredTrack, getSelectedTrack: getSelectedTrack, getSelectedCues: getSelectedCues, transcriptSource: transcriptSource, whenCuesReady: whenCuesReady, getTrackControlState: getTrackControlState, getSecondaryTracks: getSecondaryTracks, cycleTrack: cycleTrack, setTrackChangeListener: setTrackChangeListener, refresh: refresh, dispose: dispose };
   }
 
   root.SubplayerCaptions = { attach: attach };

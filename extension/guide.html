@@ -1,9 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-subplayer-ui="page">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Subplayer — Guide</title>
+  <link rel="stylesheet" href="shared.css">
   <link rel="stylesheet" href="guide.css">
   <script src="guide.js" defer></script>
 </head>
@@ -25,7 +26,8 @@
         <li>Reload your video tab after installing Subplayer. Start playback and enable English captions using <strong>CC</strong>.</li>
         <li>No captions? Press <kbd>Alt+Shift+O</kbd> and choose <strong>Import</strong> to load an SRT or VTT file.</li>
         <li>Click a word. The video pauses and a dictionary card opens. Press <kbd>Esc</kbd> or click outside the card to return to the video.</li>
-        <li>For a phrase, click the first word, then hold <kbd>Shift</kbd> and click the last. For a recognized phrasal verb like <em>give up</em>, click either part.</li>
+        <li>Hover to highlight known expressions like <em>a piece of cake</em> or <em>turn it off</em>. Click any part for the phrase, or hold <kbd>Shift</kbd> while hovering for one word. Contractions such as <em>would’ve</em> expand for lookup. For a custom range click the first word, then Shift-click the last.</li>
+        <li>Choose <strong>Transcript</strong> in the extension popup or press <kbd>Alt+Shift+T</kbd> or <kbd>Ctrl+Shift+7</kbd> to show all available lines without filters. Drag the Firefox sidebar edge to resize it. Use <strong>Customize sidebar</strong> to move it to the right. For an overlay, go to <strong>Settings → General → Transcript placement</strong>. Click a line or timestamp to seek. For the dictionary, click a word on the video instead. ☆ bookmarks a line locally; ★ filters bookmarks. Scrolling pauses tracking for three seconds. <strong>Follow</strong> toggles it manually. <strong>History only</strong> means only observed captions are available.</li>
       </ol>
       <h2 id="watch">Playback and shortcuts</h2>
       <ul>
@@ -33,24 +35,28 @@
         <li>YouTube captions show up to two lines. In the main player the lower line moves up as new words appear below. Thumbnail previews replace both lines together.</li>
         <li>Hold <kbd>Alt</kbd> and drag a word. Captions snap to the edges and center of the video. The position is saved for this site. Press <kbd>Ctrl+Shift+9</kbd> to undo the move. The <strong>Restore subtitle position</strong> button appears in Appearance only after you drag. Neither action changes Layout.</li>
         <li>For a permanent change, use <strong>Appearance → Layout</strong>. By default, the text is left-aligned in a block 60% of the video width, 95 px above the bottom. Check <strong>Save appearance for this website</strong> before editing to keep changes local to this site.</li>
-        <li>Choose <strong>Regular</strong> or <strong>Fullscreen</strong> in Appearance and set separate word and phrase highlight colors. Under <strong>Presets &amp; backup</strong>, name and save styles or transfer appearance settings as JSON. The file includes site names and positions but no API keys.</li>
+        <li>Choose <strong>Regular</strong> or <strong>Fullscreen</strong> in Appearance and set the word highlight color used for both words and phrases. Under <strong>Presets &amp; backup</strong>, name and save styles or transfer appearance settings as JSON. The file includes site names and positions but no API keys.</li>
         <li>Change the interface language in <a href="options.html#general">Settings → General</a>.</li>
         <li><kbd>Alt+Shift+S</kbd> hides or restores subtitles. Right-click a subtitle for player controls. If imported captions appear a second early, set <strong>Subtitle delay</strong> to 1; if late, use −1.</li>
-        <li>To jump between lines, open <a href="options.html#services">Services</a> → <strong>Left and right arrows → Previous / next subtitle</strong>. Save settings and return to the player. Use <kbd>←</kbd> and <kbd>→</kbd> outside text fields.</li>
+        <li>To jump between sentences, open <a href="options.html#services">Services</a> → <strong>Left and right arrows → Previous / next sentence</strong>. Save settings and return to the player. Use <kbd>←</kbd> and <kbd>→</kbd> outside text fields.</li>
       </ul>
       <h2 id="translate">Translation and dictionaries</h2>
       <p>By default Yandex Translate fills missing word translations. Sentence context goes to Yandex even without a key. For local definitions, open <a href="options.html#dictionaries">Dictionaries</a> → <strong>Install / restore dictionaries</strong>. Allow several GB of disk space and keep the tab open until the download finishes.</p>
       <p>For model-generated translations and definitions, choose <a href="options.html#services">Services</a> → <strong>Missing dictionary fields → Model</strong>. Enter the API URL, key and model ID from your provider, then <strong>Save settings</strong>. Use <strong>↻</strong> on the card for another sentence translation.</p>
       <p>Keys are stored locally without encryption. Model requests share the word and context and may cost money. This includes service checks and phrasal verb explanations even in Yandex mode. Leave the key empty to avoid model requests.</p>
+      <p>Click a translation to select it for Anki. After ↻ you can go back to the previous sentence translation. <strong>Explain meaning</strong> and <strong>Grammar</strong> request separate analyses. Choose task-specific models and instructions under Services → Models and prompts.</p>
       <h2 id="anki">Your first Anki card</h2>
       <ol>
         <li>In desktop Anki use <strong>Tools → Add-ons → Get Add-ons</strong> and enter <code>2055492159</code> for AnkiConnect. Restart Anki and leave it open.</li>
-        <li>In <a href="options.html#anki">Anki settings</a> enter an existing deck and Lapis-compatible note type (defaults: Mining and Lapis). Add your AnkiConnect key if required and save.</li>
+        <li>In <a href="options.html#anki">Anki settings</a> enter an existing deck and note type (defaults: Mining and Lapis). Use Field mapping for other types and clear unused fields. Add your AnkiConnect key if required and save.</li>
         <li>Click a word → <strong>+ Anki</strong>. If supported, the selected audio starts recording automatically. Edit the text, adjust the audio handles and use <strong>Replay segment</strong> to check the cut. If capture is available, press <strong>Record</strong> after each change to the range, then <strong>Export</strong>.</li>
       </ol>
       <p>Open <strong>Preview</strong> to check the screenshot that will be attached. Editing the sentence or word updates the subtitles and underline. In <a href="options.html#anki">Settings → Anki</a>, choose a crop around the subtitles (default) or the full video frame.</p>
       <p>Subplayer checks for duplicates and includes the video timestamp. From the dictionary, <kbd>Ctrl+Shift+Enter</kbd> exports directly with the current frame when available, without recording video audio. Some players block capture or do not support timestamp links.</p>
-      <p><strong>Clicking outside Anki Export, Cancel or Esc discards unsaved edits.</strong></p>
+      <p>Set the default button action and source tags under Anki. For a match, use <strong>Update…</strong> to append an example or media. The temporary <strong>Undo</strong> notice reverts the last operation. Offline exports, including attachments, stay on this device for automatic retry every minute. Review or remove them under Anki → Export queue.</p>
+      <p>Focus either audio handle and use the arrows for 50 ms steps or Shift + arrows for sentence boundaries. Recording adds up to 150 ms before and 250 ms after the selection, trims outer silence and normalizes volume. Check the preview if a near-silence warning appears.</p>
+      <p>Reopen the same word and sentence to restore or discard the last edited draft. Audio and screenshots are captured again. The imported subtitle file and delay are remembered per video; choose <strong>Use site captions</strong> to forget the import.</p>
+      <p>Adjust padding and translation cache lifetime in <a href="options.html#general">General</a>. Set the cache to 0 to disable it. In <a href="options.html#shortcuts">Shortcuts</a>, click a binding and press a new combination.</p>
       <h2 id="help">Troubleshooting</h2>
       <details><summary>Shortcuts do not work</summary><p>In Firefox open <code>about:addons</code> → gear menu → Manage Extension Shortcuts. Resolve conflicting combinations. Click inside the player before using the arrows.</p></details>
       <details><summary>Subtitles are missing or not clickable</summary><p>Reload the tab and turn on CC. Exit fullscreen and try Alt+Shift+S. Text burned into video cannot be clicked. Import SRT/VTT if the site does not provide accessible subtitle text or timing.</p></details>
@@ -67,7 +73,8 @@
         <li>После установки расширения обновите вкладку с видео. Запустите его и включите английские субтитры кнопкой <strong>CC</strong>.</li>
         <li>Нет субтитров? Нажмите <kbd>Alt+Shift+O</kbd> → <strong>Import</strong> и выберите файл SRT или VTT.</li>
         <li>Нажмите слово в субтитрах. Видео остановится, откроется карточка. Чтобы вернуться к просмотру, нажмите <kbd>Esc</kbd> или щёлкните вне карточки.</li>
-        <li>Для перевода фразы нажмите первое слово, затем с зажатым <kbd>Shift</kbd> — последнее. У распознанного фразового глагола, например <em>give up</em>, достаточно нажать любую часть.</li>
+        <li>Наведите мышь на слово: знакомые выражения, например <em>a piece of cake</em> или <em>turn it off</em>, подсветятся целиком. Нажмите любую часть для перевода. Сокращения вроде <em>would’ve</em> раскроются при поиске. Для одного слова зажмите <kbd>Shift</kbd> при наведении. Для произвольной фразы нажмите первое слово, затем с зажатым <kbd>Shift</kbd> — последнее.</li>
+        <li>Выберите <strong>Текст субтитров</strong> в меню расширения или нажмите <kbd>Alt+Shift+T</kbd> либо <kbd>Ctrl+Shift+7</kbd>. Откроются все доступные реплики без фильтров. Чтобы изменить ширину панели, перетащите её границу. Чтобы перенести панель вправо, выберите в Firefox <strong>Настроить боковую панель</strong>. Для показа поверх видео откройте <strong>Настройки → Общие → Расположение панели субтитров</strong>. Нажмите строку или время, чтобы перейти к реплике. Для перевода нажмите слово на самом видео. ☆ сохраняет закладку на устройстве, ★ показывает закладки. Прокрутка приостанавливает слежение на три секунды. Кнопка <strong>Follow</strong> включает и выключает его вручную. Пометка <strong>History only</strong> означает, что доступны только уже показанные реплики.</li>
       </ol>
       <h2 id="view">Просмотр и горячие клавиши</h2>
       <ul>
@@ -78,21 +85,25 @@
         <li>В разделе «Внешний вид» выберите обычный или полноэкранный режим и настройте цвета выделения слова и фразы. В разделе <strong>Пресеты и резервная копия</strong> можно сохранить несколько вариантов оформления и перенести настройки через JSON. Файл содержит названия сайтов и позиции субтитров, но не ключи API.</li>
         <li>Язык интерфейса можно изменить в разделе <a href="options.html#general">Настройки → Общие</a>.</li>
         <li><kbd>Alt+Shift+S</kbd> скрывает или возвращает субтитры. Правая кнопка на субтитрах открывает панель плеера. Если текст из файла появляется на секунду раньше, поставьте <strong>Subtitle delay</strong> равным 1, если позже — −1.</li>
-        <li>Для перехода между репликами откройте <a href="options.html#services">Сервисы</a> → <strong>Стрелки влево и вправо → Предыдущий / следующий субтитр</strong>. Сохраните настройки, вернитесь в плеер и нажмите <kbd>←</kbd> или <kbd>→</kbd> вне поля ввода.</li>
+        <li>Для перехода между предложениями откройте <a href="options.html#services">Сервисы</a> → <strong>Стрелки влево и вправо → Предыдущее / следующее предложение</strong>. Сохраните настройки, вернитесь в плеер и нажмите <kbd>←</kbd> или <kbd>→</kbd> вне поля ввода.</li>
       </ul>
       <h2 id="translation">Перевод и словари</h2>
       <p>Если в словаре нет перевода, по умолчанию его ищет Яндекс. Предложение для перевода тоже отправляется в Яндекс, даже без ключа. Для локальных определений откройте <a href="options.html#dictionaries">Словари</a> → <strong>Установить / восстановить словари</strong>. Освободите несколько гигабайт на диске и не закрывайте вкладку до окончания загрузки.</p>
       <p>Для получения перевода и определений от модели выберите <a href="options.html#services">Сервисы</a> → <strong>Если в словаре не хватает данных → Модель</strong>. Укажите адрес API, ключ и идентификатор модели от провайдера. Нажмите <strong>Сохранить настройки</strong>. Кнопка <strong>↻</strong> в карточке запрашивает другой перевод предложения.</p>
       <p>Ключи хранятся на устройстве без шифрования. Модель получает слово и контекст. Запросы могут быть платными, в том числе проверка сервисов и разбор фразовых глаголов даже в режиме Яндекса. Чтобы не обращаться к модели, оставьте ключ пустым.</p>
+      <p>Нажмите нужный перевод слова, чтобы выбрать его для Anki. Для предложения можно вернуться к предыдущему варианту. <strong>Explain meaning</strong> объяснит значение в контексте, а <strong>Grammar</strong> разберёт предложение. В разделе «Сервисы → Модели и промпты» можно задать отдельные модели и инструкции.</p>
       <h2 id="export">Первая карточка Anki</h2>
       <ol>
         <li>В настольной Anki откройте <strong>Инструменты → Дополнения → Загрузить дополнения</strong> и введите код AnkiConnect <code>2055492159</code>. Перезапустите Anki и оставьте её открытой.</li>
-        <li>В <a href="options.html#anki">настройках Anki</a> укажите существующую колоду и совместимый с Lapis тип записи (по умолчанию Mining и Lapis). Если нужен ключ AnkiConnect, введите его здесь и сохраните настройки.</li>
+        <li>В <a href="options.html#anki">настройках Anki</a> укажите существующую колоду и тип записи (по умолчанию Mining и Lapis). Для других типов откройте «Сопоставление полей», укажите названия полей и очистите ненужные. Если нужен ключ AnkiConnect, введите его здесь и сохраните настройки.</li>
         <li>Нажмите слово → <strong>+ Anki</strong>. Если захват доступен, запись звука начнётся автоматически. Проверьте текст, настройте границы звука и прослушайте фрагмент через <strong>Replay segment</strong>. Если захват доступен, после каждого изменения границ нажимайте <strong>Record</strong>. Затем нажмите <strong>Export</strong>.</li>
       </ol>
       <p>Откройте <strong>Preview</strong>, чтобы увидеть скриншот для карточки. При правке предложения или слова текст и подчёркивание на скриншоте обновятся. В разделе <a href="options.html#anki">Настройки → Anki</a> можно выбрать область вокруг субтитров (по умолчанию) или весь кадр видео.</p>
       <p>Перед добавлением заметки Subplayer проверяет дубликаты и указывает время в видео. В словаре нажмите <kbd>Ctrl+Shift+Enter</kbd> для экспорта без формы и записи звука. Если доступен текущий кадр, он попадёт в заметку. Не все плееры разрешают захват и переход по ссылке на таймкод.</p>
-      <p><strong>Клик вне Anki Export, Cancel или Esc закроет форму без сохранения правок.</strong></p>
+      <p>В настройках Anki выберите действие кнопки и автотеги. Если слово найдено, нажмите <strong>Update…</strong>, чтобы добавить пример и медиа. <strong>Undo</strong> во временном уведомлении отменяет последнюю операцию. Если Anki закрыта, карточки с вложениями сохраняются на устройстве. Повторная отправка — каждую минуту. Проверить и удалить записи можно в разделе «Anki → Очередь экспорта».</p>
+      <p>Выберите границу записи и двигайте её стрелками с шагом 50 мс. Shift + стрелки перемещают границу по предложениям. При записи по умолчанию добавляется до 150 мс перед репликой и 250 мс после неё. Тишина по краям обрезается, громкость выравнивается. Если запись почти беззвучна, появится предупреждение.</p>
+      <p>Откройте форму для того же слова в той же реплике, чтобы восстановить последний черновик или удалить его. Звук и снимок создаются заново. Импортированные субтитры и смещение запоминаются для видео. Кнопка <strong>Use site captions</strong> удалит сохранённый импорт.</p>
+      <p>Отступы и срок хранения переводов меняются в разделе <a href="options.html#general">Общие</a>. Значение 0 отключает кеш. В разделе <a href="options.html#shortcuts">Сочетания клавиш</a> нажмите на сочетание и введите новое.</p>
       <h2 id="errors">Решение проблем</h2>
       <details><summary>Не работают горячие клавиши</summary><p>В Firefox откройте <code>about:addons</code> → шестерёнка → управление сочетаниями клавиш. Смените конфликтующие комбинации. Перед нажатием стрелок щёлкните внутри плеера.</p></details>
       <details><summary>Субтитры не видны или не нажимаются</summary><p>Обновите вкладку и включите CC. Выйдите из полноэкранного режима и попробуйте Alt+Shift+S. Текст, вшитый в картинку, недоступен. Если сайт не отдаёт текст или таймкоды, импортируйте SRT/VTT.</p></details>

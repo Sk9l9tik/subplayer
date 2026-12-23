@@ -27,6 +27,17 @@
   const form = document.getElementById("settings-form");
   const fields = Object.fromEntries(Array.from(form.elements).filter(element => element.name).map(element => [element.name, element]));
   const settingsFields = document.getElementById("settings-fields");
+  const overrides = [...document.querySelectorAll('#model-options [name]')];
+  const mapping = new Map();
+  const lapis = ['Expression', 'ExpressionFurigana', 'ExpressionReading', 'MainDefinition', 'Glossary', 'Sentence', 'Frequency', 'MiscInfo', 'ExpressionAudio', 'SentenceAudio', 'Picture'];
+  for (const source of [...lapis, 'Translation', 'SentenceTranslation', 'Source', 'URL']) {
+    const label = document.createElement('label'); label.textContent = source;
+    const input = document.createElement('input'); input.type = 'text'; input.maxLength = 256;
+    input.defaultValue = lapis.includes(source) ? source : '';
+    label.append(input); document.getElementById('field-map').append(label);
+    mapping.set(source, input);
+  }
+
   const status = document.getElementById("status");
   const dictionaryStatus = document.getElementById("dictionary-status");
   const file = document.getElementById("dictionary-file");
@@ -51,7 +62,36 @@
     "Subplayer — Settings": "Subplayer — Настройки",
     "Subplayer Settings": "Настройки Subplayer",
     "Subtitle appearance, dictionary lookup, translation and Anki export.": "Оформление субтитров, поиск по словарю, перевод и экспорт в Anki.",
-    "General": "Общие", "Appearance": "Внешний вид", "Dictionaries": "Словари", "Anki": "Anki", "Services": "Сервисы",
+    "General": "Общие", "Shortcuts": "Сочетания клавиш", "Appearance": "Внешний вид", "Dictionaries": "Словари", "Anki": "Anki", "Services": "Сервисы",
+    "Click a shortcut and press a new combination. Backspace clears it, Esc cancels, ↺ restores the default. Firefox may reserve some combinations.": "Нажмите на сочетание и введите новое. Backspace — очистить, Esc — отменить, ↺ — вернуть исходное. Некоторые сочетания зарезервированы Firefox.",
+    "Bare arrows follow the arrow setting in Services. Esc always closes a dialog.": "Стрелки без модификаторов зависят от настройки в разделе «Сервисы». Esc всегда закрывает диалог.",
+    "Audio before speech (ms)": "Отступ до реплики (мс)", "Audio after speech (ms)": "Отступ после реплики (мс)",
+    "Translation cache (minutes)": "Кеш переводов (минуты)",
+    "0 disables and clears the local translation cache. Changes save automatically.": "0 отключает и очищает локальный кеш переводов. Изменения сохраняются автоматически.",
+    "Import subtitles": "Импорт субтитров", "Previous sentence": "Предыдущее предложение", "Next sentence": "Следующее предложение",
+    "Anki button": "Кнопка Anki", "Translate again": "Перевести ещё раз", "Submit Anki form": "Отправить форму Anki",
+    "Replay segment": "Прослушать отрывок", "Record audio": "Записать аудио", "Download audio": "Скачать аудио",
+    "Press keys…": "Нажмите клавиши…", "Restore shortcut": "Восстановить сочетание", "Shortcut already in use.": "Сочетание уже используется.",
+    "Use Ctrl, Alt or Command with a key, or a function key.": "Нажмите клавишу с Ctrl, Alt или Command либо функциональную клавишу.",
+    "Subtitle transcript (alternate)": "Панель субтитров (запасное сочетание)",
+    "Toggle subtitles": "Включить или выключить субтитры", "Restore subtitle position": "Восстановить положение субтитров", "Open toolbar popup": "Открыть меню расширения",
+    "Subtitle transcript": "Панель субтитров",
+    "Transcript placement": "Расположение панели субтитров", "Sidebar": "Сбоку", "Over video": "Поверх видео",
+    "To put the sidebar on the right, choose Customize sidebar in Firefox. Drag its edge to resize it.": "Чтобы перенести панель вправо, откройте «Настроить боковую панель» в Firefox. Чтобы изменить ширину, перетащите её границу.",
+    "Transcript placement saved.": "Расположение панели субтитров сохранено.",
+    "Player controls": "Панель плеера", "Quick export from dictionary": "Быстрый экспорт из словаря", "Close dialog": "Закрыть окно", "Previous / next sentence (if enabled)": "Предыдущее / следующее предложение (если включено)",
+    "Mining button default action": "Действие кнопки + Anki", "Show Anki dialog": "Открыть окно Anki", "Update last card": "Обновить последнюю карточку", "Select cards to update": "Выбрать карточки для обновления", "Export card": "Экспортировать сразу", "None": "Отключить",
+    "Tag by title, season or YouTube channel": "Добавлять теги по названию, сезону или YouTube-каналу",
+    "Field mapping": "Сопоставление полей", "Enter Anki field names. Clear unused fields. Expression identifies duplicates.": "Укажите названия полей Anki. Очистите ненужные поля. По полю Expression проверяются дубликаты.",
+    "Custom fields": "Пользовательские поля", "Add custom field": "Добавить поле",
+    "Anki field name": "Название поля Anki", "Remove custom field": "Удалить поле",
+    "Add fields that already exist on your Anki note type. Enter their values under Additional fields when exporting.": "Добавьте поля, которые уже есть в типе записи Anki. При экспорте их можно заполнить в разделе Additional fields.",
+    "Each custom Anki field needs a unique name that is not already mapped above.": "Название пользовательского поля должно быть уникальным и не должно использоваться в настройках выше.",
+    "Export queue": "Очередь экспорта", "Retry now": "Повторить сейчас", "Remove": "Удалить", "Remove this local export?": "Удалить этот экспорт из очереди?",
+    "Pending cards and attachments stay on this device. Automatic retry every minute. Review errors before retrying manually.": "Карточки и вложения сохраняются локально. Повторная отправка — каждую минуту. Перед ручным повтором проверьте ошибки.",
+    "Models and prompts": "Модели и промпты", "Blank models use the common list above. Prompts add instructions to the built-in format.": "Пустые поля используют общий список моделей выше. Промпты дополняют встроенные инструкции, сохраняя формат ответа.",
+    "Translation model": "Модель перевода", "Definition model": "Модель определений", "Expression analysis model": "Модель разбора выражений",
+    "Translation prompt": "Промпт перевода", "Definition prompt": "Промпт определений", "Expression prompt": "Промпт разбора выражений", "Context prompt": "Промпт объяснения в контексте", "Grammar prompt": "Промпт разбора грамматики",
     "Extension language": "Язык расширения", "Guide": "Руководство",
     "Import one JSON or TSV dictionary file. Importing replaces the current local dictionary.": "Импортируйте словарь в формате JSON или TSV. Новый словарь заменит текущий.",
     "Dictionary file": "Файл словаря", "Import dictionary": "Импортировать словарь", "Clear dictionary": "Очистить словарь",
@@ -65,6 +105,8 @@
     "Could not install dictionaries.": "Не удалось установить словари.",
     "Importing dictionaries…": "Импорт словарей…",
     "Deck": "Колода", "Note type": "Тип записи", "AnkiConnect key": "Ключ AnkiConnect",
+    "Show Explain meaning and Grammar in the dictionary": "Показывать кнопки Explain meaning и Grammar в словаре",
+    "Sample screenshot": "Пример снимка",
     "Screenshot framing": "Кадрирование снимка", "Subtitle crop": "Область субтитров", "Full video frame": "Весь кадр видео",
     "Sentence context is sent to Yandex for English–Russian translation, even without a translation API key.": "Контекст предложения отправляется в Яндекс для перевода с английского на русский, даже без ключа API перевода.",
     "Retranslation API": "API повторного перевода", "API URL": "URL API",
@@ -72,7 +114,7 @@
     "Base URL of the OpenAI-compatible chat API. OpenRouter is the default; for TokenHarbor use https://tokenharbor.ai/v1 with a thk_… key.": "Базовый URL OpenAI-совместимого чат-API. По умолчанию OpenRouter; для TokenHarbor используйте https://tokenharbor.ai/v1 с ключом thk_….",
     "API key": "API-ключ",
     "Left and right arrows": "Стрелки влево и вправо", "Player default": "Как в плеере",
-    "Previous / next subtitle": "Предыдущий / следующий субтитр", "Model": "Модель",
+    "Previous / next sentence": "Предыдущее / следующее предложение", "Model": "Модель",
     "Components": "Разбор слов и фразовых глаголов",
     "Word parts and phrasal verbs": "Части слов и фразовые глаголы",
     "Word parts only": "Только части слов", "Phrasal verbs only": "Только фразовые глаголы", "Hide all": "Скрыть всё",
@@ -81,6 +123,7 @@
     "The key is stored locally without encryption. Model mode sends the word and sentence to this API for missing translations or definitions. ↻ also sends recent translations. Charges may apply.": "Ключ хранится локально без шифрования. В режиме модели слово и предложение отправляются в API, если в словаре нет перевода или определения. Кнопка ↻ также отправляет предыдущие переводы. Возможна плата за запросы.",
     "Model IDs": "Идентификаторы моделей", "Enter model IDs": "Введите идентификаторы моделей",
     "Separate fallback model IDs with semicolons (;). OpenRouter IDs look like provider/model; TokenHarbor IDs are plain names.": "Разделяйте идентификаторы резервных моделей точкой с запятой (;). В OpenRouter они выглядят как провайдер/модель; в TokenHarbor — просто имена.",
+    "All services OK.": "Все сервисы работают.",
     "Connection status": "Состояние подключений", "Check AnkiConnect, local dictionaries, and the current translation API fields with a streaming sample request. The API request may incur charges.": "Проверить AnkiConnect, локальные словари и текущие поля API перевода тестовым потоковым запросом. Запрос API может быть платным.",
     "Check services": "Проверить сервисы", "Save settings": "Сохранить настройки", "Settings sections": "Разделы настроек",
     "Language saved.": "Язык сохранён.", "Settings saved.": "Настройки сохранены.",
@@ -114,6 +157,20 @@
   let language = "en";
   let dictionaryInfo = null;
   const t = text => language === "ru" ? translations[text] || text : text;
+  const customMap = document.getElementById('custom-field-map');
+  const addCustom = document.getElementById('add-custom-field');
+  function customField(value) {
+    const row = document.createElement('div');
+    const input = document.createElement('input'); input.type = 'text'; input.maxLength = 256; input.value = value;
+    input.dataset.i18nAria = 'Anki field name'; input.setAttribute('aria-label', t('Anki field name'));
+    const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'secondary';
+    remove.dataset.i18n = 'Remove custom field'; remove.textContent = t('Remove custom field');
+    remove.addEventListener('click', () => { row.remove(); addCustom.disabled = false; addCustom.focus(); });
+    row.append(input, remove); customMap.append(row);
+    addCustom.disabled = customMap.children.length >= 20;
+    return input;
+  }
+  addCustom.addEventListener('click', () => customField('').focus());
   function entryNoun(count) {
     const remainder100 = count % 100;
     const remainder10 = count % 10;
@@ -155,11 +212,28 @@
     translatePage();
     window.dispatchEvent(new CustomEvent("subplayer-language-change", { detail: language }));
   }
-  browser.storage.local.get("settingsLanguage").then(saved => {
+  SubplayerOptionsPreferences(t, report).catch(error => report(error.message, 'error'));
+  const placement = document.getElementById("transcript-placement");
+  let savedPlacement = "side";
+  browser.storage.local.get(["settingsLanguage", "transcriptPlacement"]).then(saved => {
     languageSelect.value = saved.settingsLanguage === "ru" ? "ru" : "en";
     setLanguage(languageSelect.value);
     languageSelect.disabled = false;
-  }).catch(error => report(error.message || "Could not load language.", "error"));
+    savedPlacement = saved.transcriptPlacement === "overlay" ? "overlay" : "side";
+    placement.value = savedPlacement;
+    placement.disabled = false;
+  }).catch(error => report(error.message || "Could not load settings.", "error"));
+  placement.addEventListener("change", async () => {
+    placement.disabled = true;
+    try {
+      await browser.storage.local.set({ transcriptPlacement: placement.value });
+      savedPlacement = placement.value;
+      report("Transcript placement saved.");
+    } catch (error) {
+      placement.value = savedPlacement;
+      report(error.message || "Could not save settings.", "error");
+    } finally { placement.disabled = false; }
+  });
   languageSelect.addEventListener("change", async () => {
     try {
       await browser.storage.local.set({ settingsLanguage: languageSelect.value });
@@ -284,9 +358,56 @@
     finally { profileBusy(false); }
   });
 
+  const retryButton = document.getElementById('retry-queue');
+  function showQueue(jobs = []) {
+    document.getElementById('queue-count').textContent = jobs.length;
+    const list = document.getElementById('queue-list'); list.replaceChildren();
+    for (const job of jobs) {
+      const item = document.createElement('li');
+      item.textContent = [job.message.word, job.target.ankiDeck, job.warning].filter(Boolean).join(' · ');
+      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'secondary';
+      remove.dataset.i18n = 'Remove'; remove.textContent = t('Remove');
+      remove.addEventListener('click', () => {
+        if (confirm(t('Remove this local export?'))) queueAction({ action: 'removeQueued', id: job.id });
+      });
+      item.append(remove); list.append(item);
+    }
+  }
+  async function queueAction(message) {
+    retryButton.disabled = true;
+    try {
+      const response = await browser.runtime.sendMessage(message);
+      if (!response?.ok) throw new Error(response?.error || 'AnkiConnect');
+      report(response.result.warning || `${t('Export queue')}: ${response.result.remaining}`, response.result.warning ? 'warning' : 'info');
+      showQueue((await browser.storage.local.get('subplayerQueue')).subplayerQueue);
+    } catch (error) { report(error.message, 'error'); }
+    finally { retryButton.disabled = false; }
+  }
+  retryButton.addEventListener('click', () => queueAction({ action: 'retryQueue' }));
+  browser.storage.onChanged?.addListener((changes, area) => {
+    if (area === 'local' && changes.subplayerQueue) showQueue(changes.subplayerQueue.newValue);
+  });
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const settings = Object.fromEntries(Object.keys(defaults).map(key => [key, fields[key].value.trim()]));
+    for (const input of overrides) if (input.value.trim()) settings[input.name] = input.value.trim();
+    if (fields.showAnalysis.checked) settings.showAnalysis = true;
+    if (fields.ankiMode.value !== 'dialog') settings.ankiMode = fields.ankiMode.value;
+    if (!document.getElementById('auto-tags').checked) settings.ankiAutoTags = false;
+    const mapped = [...mapping].filter(([, input]) => input.value.trim() !== input.defaultValue);
+    if (mapped.length) settings.ankiFields = Object.fromEntries(mapped.map(([source, input]) => [source, input.value.trim()]));
+    const used = new Set([...mapping.values()].map(input => input.value.trim()));
+    const names = [];
+    for (const input of customMap.querySelectorAll('input')) {
+      const name = input.value.trim();
+      if (!name) continue;
+      if (used.has(name)) {
+        report('Each custom Anki field needs a unique name that is not already mapped above.', 'error');
+        input.focus(); return;
+      }
+      used.add(name); names.push(name);
+    }
+    if (names.length) settings.ankiCustomFields = names;
     try {
       const profile = profiles.find(item => item.id === selectedProfile);
       const nextSelected = profile && apiFields.every(key => profile[key] === settings[key]) ? selectedProfile : "";
@@ -303,14 +424,12 @@
     report("Checking connection…");
     try {
       const translationSettings = Object.fromEntries(apiFields.map(key => [key, fields[key].value.trim()]));
+      for (const input of overrides) if (input.value.trim()) translationSettings[input.name] = input.value.trim();
       const response = await browser.runtime.sendMessage({ action: "status", checkTranslation: true, translationSettings });
       if (!response || !response.ok) throw new Error(response && response.error || "EngHelper connection failed.");
       const result = response.result || {};
-      const anki = result.export ? "available" : "unavailable";
-      const dictionaryCount = Number.isFinite(result.dictionary && result.dictionary.count) ? result.dictionary.count : 0;
-      const translation = !result.translationConfigured ? "not configured" : result.translationAvailable === true ? "available" : result.translationAvailable === false ? "unavailable" : "configured";
-      const details = `${t("AnkiConnect")}: ${t(anki)}; ${t("dictionary")}: ${countEntries(dictionaryCount)}; ${t("translation")}: ${t(translation)}.`;
-      report([details, result.warning ? `${t("Warning")}: ${translatedError(result.warning)}` : ""].filter(Boolean).join(" "), result.warning || !result.export || !dictionaryCount || !result.translationConfigured || result.translationAvailable === false ? "warning" : "info");
+      if (!result.warning) { report("All services OK."); return; }
+      report(translatedError(result.warning), "warning");
     } catch (error) { report(error.message || "EngHelper connection failed.", "error"); }
     finally { button.disabled = false; }
   });
@@ -370,11 +489,20 @@
 
   (async () => {
     try {
-      const saved = await browser.storage.local.get([SETTINGS_KEY, PROFILES_KEY, "arrowMode", "screenshotMode"]);
+      const saved = await browser.storage.local.get([SETTINGS_KEY, PROFILES_KEY, "arrowMode", "screenshotMode", "subplayerQueue"]);
       fields.arrowMode.value = saved.arrowMode || "player";
       fields.screenshotMode.value = saved.screenshotMode === "full" ? "full" : "crop";
       const settings = { ...defaults, ...(saved[SETTINGS_KEY] || {}) };
       Object.keys(defaults).forEach(key => { fields[key].value = settings[key] || ""; });
+      for (const input of overrides) input.value = settings[input.name] || '';
+      fields.showAnalysis.checked = settings.showAnalysis === true;
+      fields.ankiMode.value = settings.ankiMode || 'dialog';
+      document.getElementById('auto-tags').checked = settings.ankiAutoTags !== false;
+      for (const [source, input] of mapping) input.value = settings.ankiFields?.[source] ?? input.defaultValue;
+      if (Array.isArray(settings.ankiCustomFields)) settings.ankiCustomFields.slice(0, 20).forEach(name => {
+        if (typeof name === 'string' && name.trim()) customField(name);
+      });
+      showQueue(saved.subplayerQueue);
       const stored = saved[PROFILES_KEY];
       profiles = Array.isArray(stored?.profiles) ? stored.profiles.filter(profile => profile && typeof profile.id === "string" && typeof profile.name === "string" && apiFields.every(key => typeof profile[key] === "string")) : [];
       const selected = profiles.find(profile => profile.id === stored?.selectedId && apiFields.every(key => profile[key] === settings[key]));

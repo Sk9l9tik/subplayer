@@ -1,0 +1,54 @@
+/* Theme tokens also inherit into the two player shadow roots. No page-wide video site styles. */
+:where(html[data-subplayer-ui="page"], div[data-subplayer-ui="player"]) {
+  --subplayer-accent: #4e87ad;
+  --subplayer-card-accent: #ffef00;
+  --subplayer-on-accent: #11293b;
+  --subplayer-accent-hover: #659fc5;
+  --subplayer-control-bg: #211f24;
+  --subplayer-control-hover: #263744;
+  --subplayer-control-text: #f3f1f4;
+  --subplayer-button-border: #39353e;
+  --subplayer-field-border: #48444d;
+}
+
+html[data-subplayer-ui="page"] {
+  --accent: var(--subplayer-accent);
+  color-scheme: dark;
+  accent-color: var(--accent);
+}
+
+:where(html[data-subplayer-ui="page"]) * { box-sizing: border-box; }
+:where(html[data-subplayer-ui="page"]) :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: var(--focus-offset, 2px);
+}
+
+:where(html[data-subplayer-ui="page"]) :is(select, textarea, input:not([type=file])) {
+  border: 1px solid var(--subplayer-field-border);
+  border-radius: 4px;
+  background: var(--subplayer-control-bg);
+  color: var(--subplayer-control-text);
+  font: inherit;
+}
+
+:where(html[data-subplayer-ui="page"]) button {
+  padding: 6px 10px;
+  border: 1px solid var(--subplayer-button-border);
+  border-radius: 5px;
+  background: var(--subplayer-control-bg);
+  color: #e7e3e9;
+  font: inherit;
+  cursor: pointer;
+}
+:where(html[data-subplayer-ui="page"]) button:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--subplayer-control-hover);
+}
+:where(html[data-subplayer-ui="page"]) button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--subplayer-on-accent);
+}
+:where(html[data-subplayer-ui="page"]) button.primary:hover:not(:disabled) { background: var(--subplayer-accent-hover); }
+:where(html[data-subplayer-ui="page"]) button.secondary { background: transparent; }
+:where(html[data-subplayer-ui="page"]) :is(button, input, select):disabled { opacity: .55; cursor: default; }

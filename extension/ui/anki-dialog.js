@@ -1,6 +1,7 @@
 'use strict';
 
 globalThis.SubplayerAnkiDialog = function({ session, MAX_TEXT, button, layoutDialog, mountDialog, closeDialog, send, setStatus }) {
+  let draftWrites = Promise.resolve();
   function sourceContext(time) {
     const seconds = Math.max(0, Number(time) || 0), whole = Math.floor(seconds);
     const stamp = [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60].map(value => String(value).padStart(2, '0')).join(':');
@@ -9,11 +10,24 @@ globalThis.SubplayerAnkiDialog = function({ session, MAX_TEXT, button, layoutDia
     else if (/^https?:$/.test(url.protocol)) url.hash = 't=' + seconds.toFixed(3);
     return { source: (document.title || location.hostname) + ' · ' + stamp, url: url.href };
   }
-  function openPanel(state, context, result, lookup) {
+  function openPanel(state, context, result, lookup, { targets, notify, tags }) {
     state.lookupGeneration++;
     const panel = document.createElement('form'); panel.className = 'panel'; panel.setAttribute('aria-label', 'Anki Export');
     const title = document.createElement('h2'); title.textContent = 'Anki Export'; panel.append(title);
-    const values = { word: context.word, translation: result.translation || '', sentence: state.audioClip?.sentence || context.sentence, definition: result.definition || '', sentenceTranslation: result.sentenceTranslation || '', ...sourceContext(context.time ?? state.video.currentTime), tags: '' };
+    const values = { word: context.word, translation: result.translation || '', sentence: state.audioClip?.sentence || context.sentence, definition: result.definition || '', sentenceTranslation: result.sentenceTranslation || '', ...sourceContext(context.time ?? state.video.currentTime), tags: tags.join(', ') };
+    const choices = [];
+    if (targets.length) {
+      const group = document.createElement('fieldset'); group.className = 'anki-targets';
+      const legend = document.createElement('legend'); legend.textContent = 'Select notes to update · append example and media'; group.append(legend);
+      for (const note of targets) {
+        const choice = document.createElement('input'); choice.type = 'checkbox'; choice.value = note.noteId;
+        choice.checked = targets.length === 1;
+        const label = document.createElement('label');
+        label.append(choice, `${note.word} · #${note.noteId} — ${note.sentence || 'No sentence'}`);
+        group.append(label); choices.push(choice);
+      }
+      panel.append(group);
+    }
     const fields = {}, edited = new Set(), manuallySized = new WeakSet();
     const maxTextareaHeight = Math.min(240, Math.max(64, Math.floor(window.innerHeight * 0.3)));
     const fitTextarea = input => {
@@ -38,11 +52,68 @@ globalThis.SubplayerAnkiDialog = function({ session, MAX_TEXT, button, layoutDia
       (['definition', 'source', 'url', 'tags'].includes(name) ? extra : panel).append(label); fields[name] = input;
       input.addEventListener('input', () => edited.add(name));
     }
+    const customInputs = new Map();
+    const customFields = Array.isArray(session.ankiCustomFields) ? session.ankiCustomFields : [];
+    for (const field of customFields.slice(0, 20)) {
+      if (typeof field !== 'string' || !field || customInputs.has(field)) continue;
+      const label = document.createElement('label'); label.textContent = field;
+      const input = document.createElement('textarea'); input.rows = 1; input.maxLength = MAX_TEXT;
+      label.append(input); extra.append(label); customInputs.set(field, input);
+      input.addEventListener('pointerdown', () => manuallySized.add(input), { once: true });
+    }
+    const storage = globalThis.browser?.extension?.inIncognitoContext ? null : globalThis.browser?.storage?.local;
+    const draftKey = 'subplayerAnkiDraft';
+    const draftScope = JSON.stringify([location.origin, location.pathname, location.search, context.word, context.sentence]);
+    let draftTouched = false;
+    const queueDraft = operation => { draftWrites = draftWrites.then(operation).catch(() => { if (state.dialog === panel) message.textContent = 'Could not save Anki draft; check extension storage permissions'; }); };
+    const saveDraft = () => {
+      draftTouched = true; recovery.remove();
+      if (!storage?.set) return;
+      const draft = { scope: draftScope, savedAt: Date.now(), fields: Object.fromEntries(Object.entries(fields).map(([name, input]) => [name, input.value.slice(0, MAX_TEXT)])),
+        custom: Object.fromEntries([...customInputs].map(([name, input]) => [name, input.value.slice(0, MAX_TEXT)])), picture: picture.checked };
+      queueDraft(() => storage.set({ [draftKey]: draft }));
+    };
+    const clearDraft = () => {
+      draftTouched = true;
+      if (storage?.get && storage?.remove) queueDraft(async () => {
+        const saved = await storage.get(draftKey);
+        if (saved?.[draftKey]?.scope === draftScope) await storage.remove(draftKey);
+      });
+    };
     const picture = document.createElement('input'); picture.type = 'checkbox'; picture.checked = true;
     const pictureLabel = document.createElement('label'); pictureLabel.className = 'picture-option'; pictureLabel.append(picture, document.createTextNode('Attach screenshot (if available)')); panel.append(pictureLabel);
     const message = document.createElement('div'); message.className = 'message'; message.setAttribute('role', 'status');
+    const screenshotHelp = document.createElement('div'); screenshotHelp.setAttribute('role', 'status');
+    for (const input of [...Object.values(fields), ...customInputs.values()]) input.addEventListener('input', saveDraft);
+    picture.addEventListener('change', saveDraft);
+    const recovery = document.createElement('div');
+    if (storage?.get) draftWrites.then(() => storage.get(draftKey)).then(saved => {
+      const draft = saved?.[draftKey];
+      if (!draft || draftTouched || state.dialog !== panel) return;
+      if (!Number.isFinite(draft.savedAt) || Date.now() - draft.savedAt > 7 * 86400000) {
+        if (storage.remove) queueDraft(async () => {
+          const current = await storage.get(draftKey);
+          if (current?.[draftKey]?.savedAt === draft.savedAt) await storage.remove(draftKey);
+        });
+        return;
+      }
+      if (draft.scope !== draftScope || typeof draft.fields !== 'object' || !draft.fields) return;
+      const restore = button('Restore draft'), discard = button('Discard draft');
+      recovery.append('Unfinished Anki card found. ', restore, discard);
+      restore.addEventListener('click', () => {
+        for (const [name, input] of Object.entries(fields)) if (typeof draft.fields[name] === 'string') {
+          input.value = draft.fields[name].slice(0, MAX_TEXT); edited.add(name);
+          if (input.tagName === 'TEXTAREA') fitTextarea(input);
+        }
+        for (const [name, input] of customInputs) if (typeof draft.custom?.[name] === 'string') input.value = draft.custom[name].slice(0, MAX_TEXT);
+        if (typeof draft.picture === 'boolean') picture.checked = draft.picture;
+        draftTouched = true; recovery.remove(); panel.refreshScreenshot(); updatePreview(); layoutDialog(state, panel);
+      });
+      discard.addEventListener('click', () => { clearDraft(); recovery.remove(); });
+      layoutDialog(state, panel);
+    }).catch(() => { if (state.dialog === panel) message.textContent = 'Could not load Anki draft; check extension storage permissions'; });
     const actions = document.createElement('div'); actions.className = 'actions';
-    const save = button('Export'), cancel = button('Cancel'); save.type = 'submit'; save.classList.add('primary');
+    const save = button(choices.length ? 'Update' : 'Export'), cancel = button('Cancel'); save.type = 'submit'; save.classList.add('primary');
     const clip = state.audioClip;
     // Freeze the paused frame and caption geometry before audio recording seeks the video.
     const frame = captureFrame(state);
@@ -101,7 +172,7 @@ globalThis.SubplayerAnkiDialog = function({ session, MAX_TEXT, button, layoutDia
       }, 160);
     };
     cancel.addEventListener('click', () => closeDialog(state));
-    actions.append(cancel, save); panel.append(clip.node, extra, message, actions); mountDialog(state, panel);
+    actions.append(cancel, save); panel.append(recovery, clip.node, extra, message, screenshotHelp, actions); mountDialog(state, panel);
     Object.values(fields).filter(input => input.tagName === 'TEXTAREA' && !extra.contains(input)).forEach(fitTextarea);
     layoutDialog(state, panel);
     fields.sentence.focus();
@@ -137,15 +208,30 @@ globalThis.SubplayerAnkiDialog = function({ session, MAX_TEXT, button, layoutDia
       if (clip.data) data.videoAudio = clip.data;
       for (const name of Object.keys(fields)) data[name] = fields[name].value.slice(0, MAX_TEXT);
       data.tags = fields.tags.value.split(',').map(tag => tag.trim()).filter(Boolean);
+      const customValues = [...customInputs].filter(([, input]) => input.value.trim())
+        .map(([field, input]) => ({ field, value: input.value.slice(0, MAX_TEXT) }));
+      if (customValues.length) data.customFields = customValues;
       if (picture.checked) {
         data.picture = getPicture();
-        if (!data.picture) { message.textContent = 'Screenshot unavailable; export was not sent'; save.disabled = false; return; }
+        if (!data.picture) {
+          message.textContent = 'Screenshot unavailable; export was not sent';
+          screenshotHelp.textContent = 'The video may not be ready, or the site may block frame capture (protected or cross-origin video). Try another frame or uncheck Attach screenshot.';
+          save.disabled = false; return;
+        }
       }
       try {
-        const response = await send(data);
-        if (state.disposed || state.dialog !== panel) return;
-        message.textContent = response && response.ok ? 'Exported' : response && response.error || 'Export failed'; setStatus(state, message.textContent);
-        if (response && response.ok) closeDialog(state);
+        const selected = choices.length ? choices.filter(input => input.checked && !input.disabled) : [null];
+        if (!selected.length) throw new Error('Choose at least one note to update');
+        for (const input of selected) {
+          if (state.disposed || state.dialog !== panel) return;
+          const response = await send(input ? { ...data, updateNoteId: Number(input.value) } : data);
+          if (!response?.ok) throw new Error(response?.error || 'Export failed');
+          if (input) { input.checked = false; input.disabled = true; }
+          if (!state.disposed) notify(state, response.result);
+          setStatus(state, response.result?.queued ? 'Queued for Anki' : 'Exported');
+        }
+        clearDraft();
+        if (state.dialog === panel) closeDialog(state);
       } catch (error) { if (state.dialog === panel) message.textContent = String(error.message || error).slice(0, MAX_TEXT); }
       finally { if (state.dialog === panel) save.disabled = false; }
     });

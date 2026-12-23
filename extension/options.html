@@ -1,10 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-subplayer-ui="page">
 
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title data-i18n="Subplayer — Settings">Subplayer — Settings</title>
+  <link rel="stylesheet" href="shared.css">
   <link rel="stylesheet" href="options.css">
   <link rel="stylesheet" href="dictionary-manager.css">
   <script src="freedict.js" defer></script>
@@ -13,6 +14,8 @@
   <script src="dictionary-install.js" defer></script>
   <script src="dictionary.js" defer></script>
   <script src="dictionary-manager.js" defer></script>
+  <script src="preferences.js" defer></script>
+  <script src="options-preferences.js" defer></script>
   <script src="options.js" defer></script>
 </head>
 
@@ -20,13 +23,14 @@
   <aside class="sidebar">
     <p class="sidebar-title">subplayer</p>
     <nav aria-label="Settings sections" data-i18n-aria="Settings sections">
-      <a href="#general" aria-current="location" data-i18n="General"><span aria-hidden="true">⚙</span>General</a>
-      <a href="#appearance" data-i18n="Appearance"><span aria-hidden="true">◐</span>Appearance</a>
-      <a href="#dictionaries" data-i18n="Dictionaries"><span aria-hidden="true">▤</span>Dictionaries</a>
-      <a href="#anki" data-i18n="Anki"><span aria-hidden="true">▣</span>Anki</a>
-      <a href="#services" data-i18n="Services"><span aria-hidden="true">⇄</span>Services</a>
+      <a href="#general" aria-current="location" data-i18n="General"><svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="2"/><path d="M10 2v2m0 12v2M2 10h2m12 0h2M4.3 4.3l1.5 1.5m8.4 8.4 1.5 1.5m0-11.4-1.5 1.5m-8.4 8.4-1.5 1.5"/></svg>General</a>
+      <a href="#shortcuts" data-i18n="Shortcuts"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="1" y="4" width="18" height="12" rx="2"/><path d="M4 7h.2M8 7h.2M12 7h.2M16 7h.2M4 10h.2M8 10h.2M12 10h.2M16 10h.2M6 13h8"/></svg>Shortcuts</a>
+      <a href="#appearance" data-i18n="Appearance"><svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><path fill="currentColor" d="M10 2a8 8 0 0 0 0 16Z"/></svg>Appearance</a>
+      <a href="#dictionaries" data-i18n="Dictionaries"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 16V4a2 2 0 0 1 2-2h12v12H5a2 2 0 0 0 0 4h12m-1-4v4M7 6h6M7 9h4"/></svg>Dictionaries</a>
+      <a href="#anki" data-i18n="Anki"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="5" y="3" width="13" height="11" rx="2"/><path d="M2 7v8a2 2 0 0 0 2 2h10M9 7h5M9 10h3"/></svg>Anki</a>
+      <a href="#services" data-i18n="Services"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 6h16l-3.5-3.5M18 14H2l3.5 3.5"/></svg>Services</a>
     </nav>
-    <a href="guide.html" target="_blank" rel="noopener" data-i18n="Guide"><span aria-hidden="true">?</span>Guide</a>
+    <a href="guide.html" target="_blank" rel="noopener" data-i18n="Guide"><svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><path d="M7.5 7.5a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1-1.5 2M10 14.5v.1"/></svg>Guide</a>
   </aside>
   <main>
     <header>
@@ -42,6 +46,44 @@
         <option value="en">English</option>
         <option value="ru">Русский</option>
       </select>
+      <label for="transcript-placement" data-i18n="Transcript placement">Transcript placement</label>
+      <select id="transcript-placement" disabled>
+        <option value="side" data-i18n="Sidebar">Sidebar</option>
+        <option value="overlay" data-i18n="Over video">Over video</option>
+      </select>
+      <p class="help" data-i18n="To put the sidebar on the right, choose Customize sidebar in Firefox. Drag its edge to resize it."></p>
+      <label for="audio-before" data-i18n="Audio before speech (ms)"></label>
+      <input id="audio-before" name="audioBeforeMs" type="number" min="0" max="2000" value="150" required disabled>
+      <label for="audio-after" data-i18n="Audio after speech (ms)"></label>
+      <input id="audio-after" name="audioAfterMs" type="number" min="0" max="2000" value="250" required disabled>
+      <label for="cache-minutes" data-i18n="Translation cache (minutes)"></label>
+      <input id="cache-minutes" name="translationCacheMinutes" type="number" min="0" max="43200" value="5" required disabled>
+      <p class="help" data-i18n="0 disables and clears the local translation cache. Changes save automatically."></p>
+    </section>
+
+    <section id="shortcuts" aria-labelledby="shortcuts-heading" tabindex="-1">
+      <h2 id="shortcuts-heading" data-i18n="Shortcuts">Shortcuts</h2>
+      <p class="help" data-i18n="Click a shortcut and press a new combination. Backspace clears it, Esc cancels, ↺ restores the default. Firefox may reserve some combinations."></p>
+      <p class="help" data-i18n="Bare arrows follow the arrow setting in Services. Esc always closes a dialog."></p>
+      <ul>
+        <li><span data-i18n="Toggle subtitles"></span><kbd data-command="toggle-subtitles">Alt+Shift+S</kbd></li>
+        <li><span data-i18n="Restore subtitle position"></span><kbd data-command="reset-position">Ctrl+Shift+9</kbd></li>
+        <li><span data-i18n="Open toolbar popup"></span><kbd data-command="_execute_browser_action">Ctrl+Shift+8</kbd></li>
+        <li><span data-i18n="Subtitle transcript"></span><kbd data-command="toggle-transcript">Alt+Shift+T</kbd></li>
+        <li><span data-i18n="Subtitle transcript (alternate)"></span><kbd data-command="toggle-transcript-alt">Ctrl+Shift+7</kbd></li>
+        <li><span data-i18n="Player controls"></span><kbd data-action="controls"></kbd></li>
+        <li><span data-i18n="Import subtitles"></span><kbd data-action="import"></kbd></li>
+        <li><span data-i18n="Previous sentence"></span><kbd data-action="previous"></kbd></li>
+        <li><span data-i18n="Next sentence"></span><kbd data-action="next"></kbd></li>
+        <li><span data-i18n="Close dialog"></span><kbd data-action="close"></kbd></li>
+        <li><span data-i18n="Anki button"></span><kbd data-action="mine"></kbd></li>
+        <li><span data-i18n="Quick export from dictionary"></span><kbd data-action="quickExport"></kbd></li>
+        <li><span data-i18n="Translate again"></span><kbd data-action="translate"></kbd></li>
+        <li><span data-i18n="Submit Anki form"></span><kbd data-action="submit"></kbd></li>
+        <li><span data-i18n="Replay segment"></span><kbd data-action="replay"></kbd></li>
+        <li><span data-i18n="Record audio"></span><kbd data-action="record"></kbd></li>
+        <li><span data-i18n="Download audio"></span><kbd data-action="download"></kbd></li>
+      </ul>
     </section>
 
     <section id="appearance" aria-labelledby="appearance-heading" tabindex="-1">
@@ -50,30 +92,32 @@
               class="action-icon">◉</span>Toggle subtitles</button><button id="player-controls" type="button"><span
               class="action-icon">⚙</span>Player controls</button></nav>
         <section class="appearance">
-          <div class="section-heading">
-            <div><span class="eyebrow">MAKE IT YOURS</span>
-              <h3 id="appearance-heading">Subtitle appearance</h3>
-            </div><button id="reset" class="reset" type="button">Reset</button>
+          <div class="appearance-settings">
+            <div class="section-heading">
+              <div><span class="eyebrow">MAKE IT YOURS</span>
+                <h3 id="appearance-heading">Subtitle appearance</h3>
+              </div><button id="reset" class="reset" type="button">Reset</button>
+            </div>
+            <div class="appearance-actions">
+              <label class="site-scope"><input id="site-appearance" type="checkbox"> Save appearance for this website</label>
+              <button id="reset-position" class="reset" type="button" hidden>Restore subtitle position</button>
+            </div>
+            <p id="appearance-site" class="preview-note"></p>
+            <fieldset id="profile-tools" disabled>
+              <div><label for="profile-mode" data-profile-label="Edit mode">Edit mode</label>
+                <select id="profile-mode"><option value="regular" data-profile-label="Regular">Regular</option><option value="fullscreen" data-profile-label="Fullscreen">Fullscreen</option></select></div>
+              <details>
+                <summary data-profile-label="Presets &amp; backup">Presets &amp; backup</summary>
+                <div><input id="preset-name" maxlength="64"><button type="button" class="reset" id="save-preset" data-profile-label="Save preset">Save preset</button></div>
+                <div><select id="preset-list"></select><button type="button" class="reset" id="apply-preset" data-profile-label="Apply">Apply</button><button type="button" class="reset" id="delete-preset" data-profile-label="Delete">Delete</button></div>
+                <p class="preview-note" data-profile-label="Appearance only, including presets, site names and positions.">Appearance only, including presets, site names and positions.</p>
+                <div><button type="button" class="reset" id="export-appearance" data-profile-label="Export JSON">Export JSON</button><button type="button" class="reset" id="import-appearance" data-profile-label="Import JSON">Import JSON</button></div>
+                <input type="file" id="appearance-file" accept=".json,application/json" hidden>
+              </details>
+            </fieldset>
+            <p class="appearance-note">Second subtitles appear only when the site exposes that language. No automatic
+              translation.</p>
           </div>
-          <div class="appearance-actions">
-            <label class="site-scope"><input id="site-appearance" type="checkbox"> Save appearance for this website</label>
-            <button id="reset-position" class="reset" type="button" hidden>Restore subtitle position</button>
-          </div>
-          <p id="appearance-site" class="preview-note"></p>
-          <fieldset id="profile-tools" disabled>
-            <div><label for="profile-mode" data-profile-label="Edit mode">Edit mode</label>
-              <select id="profile-mode"><option value="regular" data-profile-label="Regular">Regular</option><option value="fullscreen" data-profile-label="Fullscreen">Fullscreen</option></select></div>
-            <details>
-              <summary data-profile-label="Presets &amp; backup">Presets &amp; backup</summary>
-              <div><input id="preset-name" maxlength="64"><button type="button" class="reset" id="save-preset" data-profile-label="Save preset">Save preset</button></div>
-              <div><select id="preset-list"></select><button type="button" class="reset" id="apply-preset" data-profile-label="Apply">Apply</button><button type="button" class="reset" id="delete-preset" data-profile-label="Delete">Delete</button></div>
-              <p class="preview-note" data-profile-label="Appearance only, including presets, site names and positions.">Appearance only, including presets, site names and positions.</p>
-              <div><button type="button" class="reset" id="export-appearance" data-profile-label="Export JSON">Export JSON</button><button type="button" class="reset" id="import-appearance" data-profile-label="Import JSON">Import JSON</button></div>
-              <input type="file" id="appearance-file" accept=".json,application/json" hidden>
-            </details>
-          </fieldset>
-          <p class="appearance-note">Second subtitles appear only when the site exposes that language. No automatic
-            translation.</p>
           <div id="controls" aria-live="polite"></div>
         </section>
         <section class="preview-card">
@@ -99,19 +143,21 @@
       <p class="help"
         data-i18n="Import dictionaries from files. Only the selected type is replaced; other installed dictionaries are kept.">
         Import dictionaries from files. Only the selected type is replaced; other installed dictionaries are kept.</p>
-      <label for="dictionary-type" data-i18n="Dictionary type">Dictionary type</label>
-      <select id="dictionary-type">
-        <option value="auto" data-i18n="Detect from filename / JSON or TSV">Detect from filename / JSON or TSV</option>
-        <option value="wiktionary">Wiktionary (wiktionary.tsv)</option>
-        <option value="simple">Simple English (simple.tsv)</option>
-        <option value="cefr">CEFR (cefr.tsv)</option>
-        <option value="frequency" data-i18n="Frequency (frequency.tsv)">Frequency (frequency.tsv)</option>
-        <option value="audio" data-i18n="Pronunciations (audio/index.tsv)">Pronunciations (audio/index.tsv)</option>
-        <option value="freedict">FreeDict (eng-rus.ifo + .idx/.idx.gz + .dict)</option>
-      </select>
-      <label for="dictionary-file" data-i18n="Dictionary file">Dictionary file</label>
-      <input id="dictionary-file" type="file" multiple
-        accept=".json,.tsv,.ifo,.idx,.gz,.dict,application/json,text/tab-separated-values,text/plain">
+      <div class="dictionary-fields">
+        <label for="dictionary-type" data-i18n="Dictionary type">Dictionary type</label>
+        <select id="dictionary-type">
+          <option value="auto" data-i18n="Detect from filename / JSON or TSV">Detect from filename / JSON or TSV</option>
+          <option value="wiktionary">Wiktionary (wiktionary.tsv)</option>
+          <option value="simple">Simple English (simple.tsv)</option>
+          <option value="cefr">CEFR (cefr.tsv)</option>
+          <option value="frequency" data-i18n="Frequency (frequency.tsv)">Frequency (frequency.tsv)</option>
+          <option value="audio" data-i18n="Pronunciations (audio/index.tsv)">Pronunciations (audio/index.tsv)</option>
+          <option value="freedict">FreeDict (eng-rus.ifo + .idx/.idx.gz + .dict)</option>
+        </select>
+        <label for="dictionary-file" data-i18n="Dictionary file">Dictionary file</label>
+        <input id="dictionary-file" type="file" multiple
+          accept=".json,.tsv,.ifo,.idx,.gz,.dict,application/json,text/tab-separated-values,text/plain">
+      </div>
       <div class="actions">
         <button id="import-dictionary" type="button" data-i18n="Import dictionary">Import dictionary</button>
         <button id="clear-dictionary" type="button" class="secondary" data-i18n="Clear dictionary">Clear
@@ -137,17 +183,57 @@
       <fieldset id="settings-fields" disabled>
         <section id="anki" aria-labelledby="anki-heading" tabindex="-1">
           <h2 id="anki-heading" data-i18n="Anki">Anki</h2>
+          <label for="anki-mode" data-i18n="Mining button default action">Mining button default action</label>
+          <select id="anki-mode" name="ankiMode">
+            <option value="dialog" data-i18n="Show Anki dialog">Show Anki dialog</option>
+            <option value="last" data-i18n="Update last card">Update last card</option>
+            <option value="select" data-i18n="Select cards to update">Select cards to update</option>
+            <option value="export" data-i18n="Export card">Export card</option>
+            <option value="none" data-i18n="None">None</option>
+          </select>
           <label for="anki-deck" data-i18n="Deck">Deck</label>
           <input id="anki-deck" name="ankiDeck" type="text">
           <label for="anki-model" data-i18n="Note type">Note type</label>
           <input id="anki-model" name="ankiModel" type="text">
           <label for="anki-key" data-i18n="AnkiConnect key">AnkiConnect key</label>
           <input id="anki-key" name="ankiKey" type="password" autocomplete="off" spellcheck="false">
-          <label for="screenshot-mode" data-i18n="Screenshot framing">Screenshot framing</label>
-          <select id="screenshot-mode" name="screenshotMode">
-            <option value="crop" data-i18n="Subtitle crop">Subtitle crop</option>
-            <option value="full" data-i18n="Full video frame">Full video frame</option>
-          </select>
+          <div class="framing">
+            <div>
+              <label for="screenshot-mode" data-i18n="Screenshot framing">Screenshot framing</label>
+              <select id="screenshot-mode" name="screenshotMode">
+                <option value="crop" data-i18n="Subtitle crop">Subtitle crop</option>
+                <option value="full" data-i18n="Full video frame">Full video frame</option>
+              </select>
+            </div>
+            <div class="frame-preview" role="img" data-i18n-aria="Sample screenshot">
+              <svg viewBox="0 0 320 180" aria-hidden="true">
+                <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#435b87"/><stop offset="1" stop-color="#ffce99"/></linearGradient></defs>
+                <rect width="320" height="180" fill="url(#sky)"/>
+                <circle cx="227" cy="64" r="24" fill="#fff3cf"/>
+                <path d="M0 98L85 40L174 106L240 80L320 108V180H0Z" fill="#344864"/>
+                <path d="M0 100L170 137L320 78V180H0Z" fill="#192e43"/>
+                <rect x="90" y="124" width="140" height="28" rx="3" fill="#000c"/>
+                <text x="160" y="142" text-anchor="middle" fill="white" font-size="13">Look at the <tspan fill="var(--accent)" text-decoration="underline">sky</tspan>.</text>
+              </svg>
+            </div>
+          </div>
+          <label for="auto-tags" data-i18n="Tag by title, season or YouTube channel"></label>
+          <div class="check-end"><input id="auto-tags" type="checkbox" checked></div>
+          <details class="advanced">
+            <summary data-i18n="Field mapping"></summary>
+            <p class="help" data-i18n="Enter Anki field names. Clear unused fields. Expression identifies duplicates."></p>
+            <div id="field-map"></div>
+            <h3 data-i18n="Custom fields">Custom fields</h3>
+            <p class="help" data-i18n="Add fields that already exist on your Anki note type. Enter their values under Additional fields when exporting."></p>
+            <div id="custom-field-map"></div>
+            <button id="add-custom-field" class="secondary" type="button" data-i18n="Add custom field">Add custom field</button>
+          </details>
+          <details class="advanced">
+            <summary><span data-i18n="Export queue"></span> · <span id="queue-count">0</span></summary>
+            <p class="help" data-i18n="Pending cards and attachments stay on this device. Automatic retry every minute. Review errors before retrying manually."></p>
+            <ul id="queue-list"></ul>
+            <button id="retry-queue" type="button" data-i18n="Retry now"></button>
+          </details>
         </section>
 
         <section id="services" aria-labelledby="services-heading" tabindex="-1">
@@ -158,8 +244,10 @@
           <label for="arrow-mode" data-i18n="Left and right arrows">Left and right arrows</label>
           <select id="arrow-mode" name="arrowMode">
             <option value="player" data-i18n="Player default">Player default</option>
-            <option value="subtitles" data-i18n="Previous / next subtitle">Previous / next subtitle</option>
+            <option value="subtitles" data-i18n="Previous / next sentence">Previous / next sentence</option>
           </select>
+          <label for="show-analysis" data-i18n="Show Explain meaning and Grammar in the dictionary"></label>
+          <div class="check-end"><input id="show-analysis" name="showAnalysis" type="checkbox"></div>
           <label for="component-mode" data-i18n="Components">Components</label>
           <select id="component-mode" name="componentMode">
             <option value="all" data-i18n="Word parts and phrasal verbs">Word parts and phrasal verbs</option>
@@ -217,6 +305,18 @@
             data-i18n="Separate fallback model IDs with semicolons (;). OpenRouter IDs look like provider/model; TokenHarbor IDs are plain names.">
             Separate fallback model IDs with semicolons (;). OpenRouter IDs look like provider/model; TokenHarbor IDs
             are plain names.</p>
+          <details class="advanced" id="model-options">
+            <summary data-i18n="Models and prompts"></summary>
+            <p class="help" data-i18n="Blank models use the common list above. Prompts add instructions to the built-in format."></p>
+            <label><span data-i18n="Translation model"></span><input name="translationModels" maxlength="2048"></label>
+            <label><span data-i18n="Definition model"></span><input name="definitionModels" maxlength="2048"></label>
+            <label><span data-i18n="Expression analysis model"></span><input name="phraseModels" maxlength="2048"></label>
+            <label><span data-i18n="Translation prompt"></span><textarea name="translationPrompt" maxlength="4096"></textarea></label>
+            <label><span data-i18n="Definition prompt"></span><textarea name="definitionPrompt" maxlength="4096"></textarea></label>
+            <label><span data-i18n="Expression prompt"></span><textarea name="phrasePrompt" maxlength="4096"></textarea></label>
+            <label><span data-i18n="Context prompt"></span><textarea name="contextPrompt" maxlength="4096"></textarea></label>
+            <label><span data-i18n="Grammar prompt"></span><textarea name="grammarPrompt" maxlength="4096"></textarea></label>
+          </details>
           <h3 data-i18n="Connection status">Connection status</h3>
           <p class="help"
             data-i18n="Check AnkiConnect, local dictionaries, and the current translation API fields with a streaming sample request. The API request may incur charges.">Check

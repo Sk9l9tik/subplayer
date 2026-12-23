@@ -2,8 +2,8 @@
 
 globalThis.SubplayerSentenceRange = function(state, word, captionText, wordOffset) {
     const video = state.video, now = video.currentTime || 0;
-    const offset = state.imported ? state.offset : 0;
-    const maximum = Number.isFinite(video.duration) ? video.duration : Infinity;
+    const offset = state.imported ? Number(state.offset) || 0 : 0;
+    const maximum = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : Infinity;
     const normalize = text => text.replace(/\s+/g, ' ').trim().toLowerCase();
     const source = normalize(captionText), anchor = normalize(word);
     const sourceOffset = wordOffset >= 0 ? captionText.slice(0, wordOffset).replace(/\s+/g, ' ').trimStart().length : 0;
@@ -41,17 +41,43 @@ globalThis.SubplayerSentenceRange = function(state, word, captionText, wordOffse
     const fraction = cueMatch ? Math.min(.999, (cueMatch.at + anchor.length / 2) / cueMatch.text.length) : .5;
     let wordTime = Math.max(0, Math.min(maximum, selectedCue && hasCues ? selectedCue.start + offset + (selectedCue.end - selectedCue.start) * fraction : now));
     const sentenceMatch = hasCues ? nearestMatch(sentences, wordTime, 0, selectedCue ? { start: selectedCue.start + offset, end: selectedCue.end + offset } : captionWindow) : null;
-    const firstSentence = sentenceMatch ? sentenceMatch.index : -1;
+    // Audio markers merge overlapping cues, but lookup needs just the clicked sentence.
+    let contextMatch = sentenceMatch;
+    if (sentenceMatch && /[.!?…。！？].+\S/u.test(sentenceMatch.item.text)) {
+      const parts = SubplayerSubtitles.sentences([sentenceMatch.item]);
+      if (parts.length > 1) contextMatch = nearestMatch(parts, wordTime) || sentenceMatch;
+    }
     if (sentenceMatch && (wordTime < sentenceMatch.item.start || wordTime > sentenceMatch.item.end)) {
       wordTime = sentenceMatch.item.start + (sentenceMatch.at + anchor.length / 2) / sentenceMatch.text.length * (sentenceMatch.item.end - sentenceMatch.item.start);
     }
     let start = Math.max(0, wordTime - 2.5), end = Math.min(maximum, wordTime + 2.5);
-    if (firstSentence >= 0) {
-      const sentence = sentences[firstSentence];
-      start = Math.max(start, sentence.start); end = Math.min(end, sentence.end);
-      if (selectedCue && !sentence.estimated && !/[.!?…。！？]/.test(sentence.text) && sentence.text !== selectedCue.text.trim()) {
-        start = Math.max(start, selectedCue.start + offset); end = Math.min(end, selectedCue.end + offset);
+    if (contextMatch) {
+      let { start: first, end: last, text: boundaryText } = contextMatch.item;
+      if (selectedCue && (!sentenceMatch.item.estimated && !/[.!?…。！？]/.test(boundaryText) && boundaryText !== selectedCue.text.trim())) {
+        first = selectedCue.start + offset; last = selectedCue.end + offset;
+        contextMatch = cueMatch; boundaryText = cueMatch.text;
+      } else if (selectedCue && !selectedCue.estimated && boundaryText === selectedCue.text.replace(/\s+/g, ' ').trim()) {
+        // A complete, distinct caption gives better boundaries than the subdivided overlap marker.
+        first = selectedCue.start + offset; last = selectedCue.end + offset;
       }
+      first = Math.max(0, first); last = Math.min(maximum, last);
+      if (last - first > 12) {
+        // Bound a long segment at estimated word edges rather than slicing mid-word at fixed times.
+        const timeAt = at => first + at / boundaryText.length * (last - first);
+        const anchorAt = contextMatch.at;
+        const anchorEnd = anchorAt + anchor.length;
+        const edges = Array.from(boundaryText.matchAll(/\s+|[,;:，；：、]/gu), match => ({ at: match.index, next: match.index + match[0].length, clause: !/^\s/.test(match[0]) }));
+        const left = edges.filter(edge => edge.next <= anchorAt), right = edges.filter(edge => edge.at >= anchorEnd);
+        const center = timeAt((anchorAt + anchorEnd) / 2);
+        const choose = (items, key, target) => items.reduce((best, edge) => {
+          const cost = item => Math.abs(timeAt(item[key]) - target) - (item.clause ? .8 : 0);
+          return cost(edge) < cost(best) ? edge : best;
+        });
+        start = timeAt(choose([{ next: 0 }, ...left], 'next', center - 4).next);
+        end = timeAt(choose([...right, { at: boundaryText.length }], 'at', center + 4).at);
+        if (end - start > 29) { start = center - 4; end = center + 4; }
+      } else { start = first; end = last; }
+      start = Math.max(0, start); end = Math.min(maximum, end);
     }
     if (!hasCues) { start = Math.max(0, Math.min(start, maximum - .1)); end = Math.min(maximum, Math.max(start + .1, end)); }
     const rangeStart = hasCues ? (Number.isFinite(maximum) && maximum > 0 ? 0 : Math.max(0, sentences[0].start - 15)) : Math.max(0, start - 15);
@@ -60,5 +86,7 @@ globalThis.SubplayerSentenceRange = function(state, word, captionText, wordOffse
     const center = (start + end) / 2;
     let viewStart = Math.max(rangeStart, Math.min(center - viewWidth / 2, rangeEnd - viewWidth));
     let viewEnd = viewStart + viewWidth;
-    return { video, now, sentences, estimated, hasCues, selectedCue, firstSentence, rangeStart, rangeEnd, start, end, viewStart, viewEnd };
+    const selectedSentence = (contextMatch?.item.text || captionText).replace(/\s+/g, ' ').trim();
+    const highlightOffset = contextMatch?.at ?? Math.max(0, sourceAt);
+    return { video, now, sentences, estimated, hasCues, selectedSentence, highlightOffset, rangeStart, rangeEnd, start, end, viewStart, viewEnd };
 };

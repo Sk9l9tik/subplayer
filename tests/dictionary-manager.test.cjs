@@ -12,7 +12,7 @@ async function setup(browser) {
   const page = await browser.newPage();
   await page.route('http://manager.test/**', async route => {
     const path = new URL(route.request().url()).pathname.slice(1);
-    await route.fulfill({ body: path ? await fs.readFile('extension/' + path) : '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="options.css"><link rel="stylesheet" href="dictionary-manager.css"><body><button id="manage-dictionaries">Manage dictionaries</button></body></html>', contentType: path.endsWith('.js') ? 'application/javascript' : path.endsWith('.css') ? 'text/css' : 'text/html' });
+    await route.fulfill({ body: path ? await fs.readFile('extension/' + path) : '<!doctype html><html lang="en" data-subplayer-ui="page"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="shared.css"><link rel="stylesheet" href="options.css"><link rel="stylesheet" href="dictionary-manager.css"><body><button id="manage-dictionaries">Manage dictionaries</button></body></html>', contentType: path.endsWith('.js') ? 'application/javascript' : path.endsWith('.css') ? 'text/css' : 'text/html' });
   });
   await page.addInitScript(() => {
     window.saved = {};

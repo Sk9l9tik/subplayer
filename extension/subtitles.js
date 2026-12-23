@@ -33,6 +33,7 @@
   function parseYoutube(text) {
     const source = String(text || '');
     if (!source.trim() || source.length > 2 * 1024 * 1024) return [];
+    if (/^\s*WEBVTT(?:\s|$)/.test(source)) return parse(source).filter(cue => cue.end > cue.start);
     let entries;
     try {
       if (source.trim().startsWith('{')) {
@@ -259,5 +260,22 @@
     });
   }
 
-  root.SubplayerSubtitles = { parse: parse, parseYoutube: parseYoutube, activeAt: activeAt, sentences: sentences };
+  const terminal = /[.!?…。！？]["'”’)}\]]*$/u;
+  function rollCaption(before, after) {
+    const left = before.split(' '), right = after.split(' ');
+    // A rolling display retains a suffix of the previous window; a new cue need not.
+    const word = text => text.replace(/[.!?…。！？]+["'”’)}\]]*$/u, '');
+    for (let shared = Math.min(left.length, right.length); shared > 0; shared -= 1) {
+      const offset = left.length - shared;
+      if (shared === 1 && (left.length !== 1 || terminal.test(before))) break;
+      let i = 0;
+      while (i < shared && word(left[offset + i]) === word(right[i])) i += 1;
+      if (i < shared && !(i === shared - 1 && left.at(-1).length >= 3 &&
+          /^[\p{L}\p{N}]/u.test(right[i].slice(left.at(-1).length)) && right[i].startsWith(left.at(-1)))) continue;
+      return [...left.slice(0, offset), ...right].join(' ');
+    }
+    return null;
+  }
+
+  root.SubplayerSubtitles = { parse: parse, parseYoutube: parseYoutube, activeAt: activeAt, sentences: sentences, rollCaption: rollCaption, terminal: terminal };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

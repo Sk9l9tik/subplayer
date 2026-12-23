@@ -18,8 +18,9 @@ function setup(fetch = async (_, options) => {
 }, storage = {}) {
   const calls = [];
   const timers = new Map();
-  let id = 0;
+  let id = 0, time = 0;
   const context = {
+    Date: { now: () => time },
     browser: { storage: { local: {
       async get(key) { return { [key]: storage[key] }; },
       async set(values) { Object.assign(storage, values); }
@@ -30,7 +31,7 @@ function setup(fetch = async (_, options) => {
     clearTimeout(key) { timers.delete(key); }
   };
   vm.runInNewContext(source, context);
-  return { anki: context.SubplayerAnki, calls, timers };
+  return { anki: context.SubplayerAnki, calls, timers, advance(ms) { time += ms; } };
 }
 
 test('Anki export preserves edited Lapis fields, metadata, escaped HTML and normalized tags', async () => {
@@ -243,4 +244,170 @@ test('AnkiConnect aborts requests at the timeout and clears the timer', async ()
   await assert.rejects(pending, /AnkiConnect: Request timed out/);
   assert.equal(calls[0].options.signal.aborted, true);
   assert.equal(timers.size, 0);
+});
+
+const custom = {
+  ankiModel: 'Custom Type',
+  ankiFields: {
+    Expression: 'Front', ExpressionFurigana: '', ExpressionReading: '', MainDefinition: 'Back', Glossary: '',
+    Sentence: 'Example', Frequency: '', MiscInfo: '', Translation: 'Back', SentenceTranslation: 'Русский',
+    Source: 'Source', URL: 'Source', ExpressionAudio: '', SentenceAudio: 'Clip', Picture: 'Image'
+  }
+};
+
+function noteInfo(noteId, fields, tags = [], modelName = custom.ankiModel) {
+  return { noteId, modelName, tags, fields: Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, { value }])) };
+}
+
+test('Anki duplicate search quotes mapped fields and returns only matching notes without HTML or unrelated fields', async () => {
+  const { anki, calls } = setup(async (_, options) => {
+    const { action } = JSON.parse(options.body);
+    if (action === 'findNotes') return response([21, 22, 23]);
+    assert.equal(action, 'notesInfo');
+    return response([
+      noteInfo(21, { Front: '<b>CAN&#39;T</b>', Example: 'I <b>can&#39;t</b> &amp; won’t.', Secret: 'hidden' }),
+      noteInfo(22, { Front: 'cannot' }), noteInfo(23, { Front: "can't" }, [], 'Wrong type'), {}
+    ]);
+  });
+  const matches = await anki.findNotes("can't", custom);
+  assert.deepEqual(JSON.parse(JSON.stringify(matches)), [{ noteId: 21, word: "CAN'T", sentence: "I can't & won’t." }]);
+  assert.equal(calls[0].payload.params.query, `"note:Custom Type" "Front:re:^(?:<[^>]+>)*(?:can't|can&#39;t)(?:<[^>]+>)*$"`);
+  assert.deepEqual(calls[1].payload.params, { notes: [21, 22, 23] });
+  const empty = setup(async () => response([]));
+  assert.equal((await empty.anki.findNotes('a" OR * _')).length, 0);
+  assert.equal(empty.calls.length, 1);
+  assert.ok(empty.calls[0].payload.params.query.includes('a\\x{22} OR \\x{2a} _'));
+  await assert.rejects(empty.anki.findNotes('  '), /word/);
+  await assert.rejects(empty.anki.findNotes('word', { ankiFields: { Expression: '' } }), /Expression/);
+});
+
+test('Mapped add combines fields, omits disabled media, and can be undone once before expiry', async () => {
+  let saved;
+  const storage = { subplayerLastNoteId: 33 };
+  const { anki, calls } = setup(async (_, options) => {
+    const { action, params } = JSON.parse(options.body);
+    if (action === 'canAddNotesWithErrorDetail') return response([{ canAdd: true }]);
+    if (action === 'addNote') {
+      const note = params.note;
+      saved = noteInfo(34, {
+        ...note.fields, Clip: '[sound:' + note.audio[0].filename + ']', Image: '<img src="' + note.picture[0].filename + '">', Empty: ''
+      }, note.tags);
+      return response(34);
+    }
+    if (action === 'notesInfo') return response([saved]);
+    assert.equal(action, 'deleteNotes');
+    return response(null);
+  }, storage);
+  const result = await anki.exportNote({
+    word: 'hello', definition: 'greeting', sentence: 'Hello!', translation: 'привет', sentenceTranslation: '[Привет]!',
+    source: 'movie', url: 'https://example.org', videoAudio: webm, picture: 'YWJj'
+  }, { audio: 'YWJj' }, custom);
+  assert.equal(result.warning, undefined);
+  const note = calls[1].payload.params.note;
+  assert.deepEqual(note.fields, {
+    Front: 'hello', Back: '<div>greeting</div><br>привет', Example: '<b>Hello</b>!', Русский: '<b>Привет</b>!',
+    Source: 'movie<br><a href="https://example.org">https://example.org</a>'
+  });
+  assert.deepEqual(calls[0].payload.params.notes[0].fields, note.fields);
+  assert.deepEqual(note.audio.map(item => item.fields), [['Clip']]);
+  assert.deepEqual(note.picture[0].fields, ['Image']);
+  await assert.rejects(anki.undo('wrong token'), /expired/);
+  assert.equal((await anki.undo(result.undoToken)).undone, true);
+  assert.deepEqual(calls.at(-1).payload.params, { notes: [34] });
+  assert.equal(storage.subplayerLastNoteId, 33);
+  await assert.rejects(anki.undo(result.undoToken), /expired/);
+});
+
+test('Update last appends context and media, preserves unrelated fields and tags, and undo restores the original note', async () => {
+  const original = { Front: 'word', Example: 'old', Back: 'manual definition', Clip: '[sound:old.webm]', Image: '<img src="old.jpg">' };
+  let stored = noteInfo(45, original, ['existing']);
+  const { anki, calls } = setup(async (_, options) => {
+    const { action, params } = JSON.parse(options.body);
+    if (action === 'notesInfo') return response([stored]);
+    assert.equal(action, 'updateNote');
+    const { id, fields, tags, audio, picture } = params.note;
+    if (audio) fields.Clip += '[sound:' + audio[0].filename + ']';
+    if (picture) fields.Image += '<img src="' + picture[0].filename + '">';
+    stored = noteInfo(id, { ...original, ...fields }, tags);
+    return response(null);
+  }, { subplayerLastNoteId: 45 });
+  const result = await anki.exportNote({
+    word: 'word', updateNoteId: 'last', sentence: 'New word.', videoAudio: webm, picture: 'YWJj', tags: ['Film name']
+  }, {}, custom);
+  assert.equal(result.updated, true);
+  assert.equal(result.noteId, 45);
+  const patch = calls[1].payload.params.note;
+  assert.deepEqual(patch.fields, { Example: 'old<br>New <b>word</b>.', Clip: original.Clip, Image: original.Image });
+  assert.deepEqual(patch.tags, ['existing', 'subplayer', 'Film_name']);
+  assert.deepEqual(patch.audio[0].fields, ['Clip']);
+  assert.deepEqual(patch.picture[0].fields, ['Image']);
+  await anki.undo(result.undoToken, custom);
+  assert.deepEqual(calls.at(-1).payload.params.note, { id: 45, fields: original, tags: ['existing'] });
+  assert.deepEqual(calls.map(item => item.payload.action), ['notesInfo', 'updateNote', 'notesInfo', 'updateNote']);
+});
+
+test('Anki refuses stale undo tokens, manual edits, mismatched note types and invalid update targets', async () => {
+  const { anki, calls, advance } = setup(async (_, options) => {
+    const { action } = JSON.parse(options.body);
+    if (action === 'canAddNotesWithErrorDetail') return response([{ canAdd: true }]);
+    if (action === 'addNote') return response(76);
+    assert.equal(action, 'notesInfo');
+    return response([noteInfo(76, { Expression: 'edited' }, ['subplayer'], 'Lapis')]);
+  });
+  const previous = await anki.exportNote({ word: 'old' });
+  const last = await anki.exportNote({ word: 'new' });
+  await assert.rejects(anki.undo(previous.undoToken), /superseded/);
+  await assert.rejects(anki.undo(last.undoToken), /changed/);
+  advance(15000);
+  await assert.rejects(anki.undo(last.undoToken), /expired/);
+  await assert.rejects(anki.exportNote({ word: 'new', updateNoteId: 76 }, {}, custom), /note type/);
+  for (const id of [0, -2, '3', null, 1.5]) await assert.rejects(anki.exportNote({ word: 'new', updateNoteId: id }), /Invalid note id/);
+  assert.equal(calls.length, 6);
+});
+
+test('Configured custom fields add escaped multiline text without affecting built-in mappings or quick export', async () => {
+  const { anki, calls } = setup();
+  const settings = { ...custom, ankiCustomFields: ['My notes', '空欄'] };
+  await anki.exportNote({ word: 'walk', customFields: [{ field: 'My notes', value: '<b>walk</b>\n& learn' }, { field: '空欄', value: ' ' }] }, {}, settings);
+  const fields = calls[1].payload.params.note.fields;
+  assert.equal(fields.Front, 'walk');
+  assert.equal(fields['My notes'], '&lt;b&gt;walk&lt;/b&gt;<br>&amp; learn');
+  assert.equal(Object.hasOwn(fields, '空欄'), false);
+  assert.deepEqual(calls[0].payload.params.notes[0].fields, fields);
+  await anki.exportNote({ word: 'jump' }, {}, settings);
+  assert.equal(Object.hasOwn(calls.at(-1).payload.params.note.fields, 'My notes'), false);
+});
+
+test('Custom Anki updates append only configured supplied values and do not overwrite other fields', async () => {
+  const { anki, calls } = setup(async (_, options) => {
+    const { action } = JSON.parse(options.body);
+    return response(action === 'notesInfo' ? [noteInfo(5, { Front: 'walk', 'My notes': '<i>keep</i>', Another: 'untouched' })] : null);
+  });
+  const settings = { ...custom, ankiCustomFields: ['My notes', 'Another', 'Missing'] };
+  await anki.exportNote({ word: 'walk', updateNoteId: 5, customFields: [{ field: 'My notes', value: 'new' }, { field: 'Another', value: '' }] }, {}, settings);
+  assert.deepEqual(calls[1].payload.params.note.fields, { 'My notes': '<i>keep</i><br>new' });
+  await assert.rejects(anki.exportNote({ word: 'walk', updateNoteId: 5, customFields: [{ field: 'Missing', value: 'new' }] }, {}, settings), /Custom Anki field not found: Missing/);
+  for (const fields of [null, [{ field: 'Other', value: 'x' }], [{ field: 'Front', value: 'x' }], [{ field: 'My notes', value: 'x'.repeat(8193) }],
+    [{ field: 'My notes', value: 'x' }, { field: 'My notes', value: 'y' }]]) {
+    await assert.rejects(anki.exportNote({ word: 'walk', customFields: fields }, {}, { ...settings, ankiCustomFields: [...settings.ankiCustomFields, 'Front'] }), /Invalid custom Anki field/);
+  }
+  assert.deepEqual(calls.map(call => call.payload.action), ['notesInfo', 'updateNote', 'notesInfo']);
+});
+
+test('Only a lost preflight connection is queueable; last resolves to a stable id before going offline', async () => {
+  const offline = setup(async () => { throw new Error('Failed to fetch'); }, { subplayerLastNoteId: 42 });
+  await assert.rejects(offline.anki.exportNote({ word: 'word' }), { offline: true });
+  await assert.rejects(offline.anki.exportNote({ word: 'word', updateNoteId: 'last' }), { offline: true, updateNoteId: 42 });
+  const denied = setup(async () => response(null, 'invalid key'));
+  await assert.rejects(denied.anki.exportNote({ word: 'word' }), error => !error.offline && /invalid key/.test(error.message));
+  const lost = setup(async (_, options) => {
+    const { action } = JSON.parse(options.body);
+    if (action === 'canAddNotesWithErrorDetail') return response([{ canAdd: true }]);
+    if (action === 'notesInfo') return response([noteInfo(42, { Sentence: 'old' }, [], 'Lapis')]);
+    throw new Error('Connection lost');
+  });
+  for (const updateNoteId of [undefined, 42]) {
+    await assert.rejects(lost.anki.exportNote({ word: 'word', sentence: 'A word.', updateNoteId }),
+      error => !error.offline && /Connection lost/.test(error.message));
+  }
 });

@@ -150,12 +150,12 @@ test('initial audio selection targets the clicked sentence and leaves media cont
     assert.equal(await panel.locator('[name=sentence]').inputValue(), 'Second sentence.');
     assert.ok(Number(await panel.getByLabel('Audio start').inputValue()) > 2, 'clicked later sentence starts after the earlier sentence');
     const cueText = 'First sentence. Second sentence.';
-    const wordTime = 2 + (cueText.indexOf('Second') + 'Second'.length / 2) / cueText.length * 8;
-    assert.equal(Number(await panel.getByLabel('Audio end').inputValue()), wordTime + 2.5);
+    const secondStart = 2 + cueText.indexOf('Second') / cueText.length * 8;
+    assert.equal(Number(await panel.getByLabel('Audio start').inputValue()), secondStart);
+    assert.equal(Number(await panel.getByLabel('Audio end').inputValue()), 10);
     const timeline = await panel.locator('.audio-range input').first().evaluate(input => ({ min: Number(input.min), max: Number(input.max), start: Number(input.value), end: Number(input.parentElement.querySelector('.audio-range-end').value) }));
-    assert.equal(timeline.min, 4);
-    assert.equal(timeline.max, wordTime + 4.5);
-    assert.equal((timeline.start + timeline.end) / 2, (timeline.min + timeline.max) / 2, 'selected sentence is centered in the visible media context');
+    assert.ok(Math.abs(timeline.min - (secondStart - 2)) < 1e-9);
+    assert.equal(timeline.max, 12);
     assert.ok(timeline.start > timeline.min && timeline.end < timeline.max, 'selected sentence is a subinterval within available media context');
 
     await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -193,6 +193,7 @@ test('overlay: import, lookup, export edits, cue transitions, toggle and cleanup
           window.requests.push(request);
           if (request.action === 'lookupPreview') return { ok: true, result: { definition: 'A test definition', translation: 'перевод', ipa: '/test/', level: 'B1' } };
           if (request.action === 'lookup') return { ok: true, result: { word: request.word, definition: 'A test definition', translation: 'перевод', sentenceTranslation: 'Предложение', ipa: '/test/', level: 'B1' } };
+          if (request.action === 'checkAnki') return { ok: true, result: { notes: [] } };
           const response = window.exportResponses.shift();
           if (response.reject) throw new Error(response.reject);
           return response;
@@ -211,7 +212,8 @@ test('overlay: import, lookup, export edits, cue transitions, toggle and cleanup
     await dictionary.waitFor();
     assert.equal(await page.evaluate(() => window.pauseCalls), 1, 'word click pauses playback');
     await page.waitForFunction(() => window.requests.some(request => request.action === 'lookup'));
-    assert.deepEqual(await page.evaluate(() => window.requests.map(request => request.action)), ['lookupPreview', 'lookup']);
+    assert.deepEqual(await page.evaluate(() => window.requests.map(request => request.action)), ['lookupPreview', 'lookup', 'checkAnki']);
+    assert.equal(await dictionary.locator('.anki-status').isVisible(), false);
     await dictionary.getByText('A test definition', { exact: true }).waitFor();
     await dictionary.getByText('перевод', { exact: true }).waitFor();
     await dictionary.getByText('/test/', { exact: true }).waitFor();

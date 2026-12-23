@@ -1,10 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-subplayer-ui="page">
 
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Subplayer</title>
+  <link rel="stylesheet" href="shared.css">
   <link rel="stylesheet" href="popup.css">
   <script src="appearance.js" defer></script>
   <script src="popup.js" defer></script>
@@ -20,7 +21,7 @@
   </header>
   <main>
     <nav class="quick-actions" aria-label="Player actions"><button id="toggle-subtitles" type="button"><span class="action-icon">○</span>Toggle subtitles</button><button id="player-controls"
-        type="button"><span class="action-icon">⚙</span>Player controls</button></nav>
+        type="button"><span class="action-icon">⚙</span>Player controls</button><button id="transcript" type="button"><span class="action-icon">☰</span>Transcript</button></nav>
     <div id="status" class="status" role="status" aria-live="polite"></div>
     <section id="appearance-panel" aria-label="Subtitle appearance">
       <section class="preview-card">
@@ -54,8 +55,7 @@
             <input type="file" id="appearance-file" accept=".json,application/json" hidden>
           </details>
         </fieldset>
-        <p class="appearance-note">Second subtitles appear only when the site exposes that language. No automatic
-          translation.</p>
+        <p class="appearance-note">Choose another subtitle track from the current video. No automatic translation.</p>
         <div id="controls" aria-live="polite"></div>
       </section>
     </section>

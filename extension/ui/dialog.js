@@ -27,6 +27,7 @@ globalThis.SubplayerDialog = function({ recordLatency }) {
     state.phraseStart = null;
     state.lookupGeneration++; state.dialog.remove(); state.dialog = null;
     state.caption.querySelectorAll('.selected').forEach(node => node.classList.remove('selected'));
+    state.transcript.clearSelection();
     if (state.dialogReturn && state.dialogReturn.isConnected) state.dialogReturn.focus();
     state.dialogReturn = null;
     if (state.resumeAfterDialog) {
@@ -43,16 +44,21 @@ globalThis.SubplayerDialog = function({ recordLatency }) {
     const sx = scaleX || 1, sy = scaleY || 1;
     const width = Math.min(dialog.classList.contains('panel') ? 480 : 460, window.innerWidth - 24);
     dialog.style.width = width / sx + 'px';
-    const rect = state.caption.getBoundingClientRect();
+    const row = state.dialogReturn?.closest?.('.transcript-row');
+    const rect = (row?.isConnected ? row : state.caption).getBoundingClientRect();
     const above = rect.top - 26, below = window.innerHeight - rect.bottom - 26;
+    const besideRow = row?.isConnected && rect.left >= width + 26;
     if (dialog.classList.contains('menu')) {
-      const available = Math.max(above, below);
+      const available = besideRow ? window.innerHeight - 24 : Math.max(above, below);
       dialog.style.maxHeight = available >= 120 ? Math.min(available, window.innerHeight - 24) / sy + 'px' : '';
     }
     const height = dialog.getBoundingClientRect().height;
     let left = rect.left + (rect.width - width) / 2;
     let top = rect.top - height - 14;
     if (top < 12 && rect.bottom + height + 26 <= window.innerHeight) top = rect.bottom + 14;
+    if (besideRow) {
+      left = rect.left - width - 14; top = rect.top + (rect.height - height) / 2;
+    }
     if (dialog.classList.contains('panel')) { left = (window.innerWidth - width) / 2; top = (window.innerHeight - height) / 2; }
     dialog.style.left = (Math.max(12, Math.min(window.innerWidth - width - 12, left)) - portalRect.left) / sx + 'px';
     dialog.style.top = (Math.max(12, Math.min(window.innerHeight - height - 12, top)) - portalRect.top) / sy + 'px';

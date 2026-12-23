@@ -121,21 +121,10 @@ globalThis.SubplayerRenderer = function({ session, previewSelector, MAX_TEXT, bu
       else if (index === 0 && rolling) row.classList.add('rolling');
       if (index === 1) SubplayerAppearance.applySecondary(row, session.appearance.secondaryAppearance);
       const line = document.createElement('span'); line.className = 'caption-line';
-      const dialogue = sentence.replace(/([.!?])\s*([-–—])\s+(?=\S)/g, '$1\n$2 ');
-      let tokenOffset = 0;
-      const parts = dialogue.split(/([\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’‑-][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*)/u);
-      for (const [index, token] of parts.entries()) {
-        if (index % 2 === 0) { if (token) line.append(token); continue; }
-        const word = button(token); word.className = 'word';
-        const offset = sentence.indexOf(token, tokenOffset);
-        word.dataset.offset = Math.max(0, offset);
-        if (offset >= 0) tokenOffset = offset + token.length;
-        bindWord(state, word, token, sentence, row);
-        line.append(word);
-      }
+      renderWords(state, sentence, row, line);
       row.append(line); state.caption.append(row);
     });
-    state.phraseStart = null;
+    if (!state.phraseStart?.isConnected) state.phraseStart = null;
     prefetch(state, text);
     state.caption.classList.remove('hidden'); position(state);
     if (!paged && previous && !state.imported && (growing || shifted)) animateCaptionRoll(state, previous, growing, shifted);
@@ -145,5 +134,21 @@ globalThis.SubplayerRenderer = function({ session, previewSelector, MAX_TEXT, bu
     state.pages = null;
     state.caption.classList.add('hidden'); state.captionText = '';
   }
-  return { display, clearCaption, showPage, applySecondaryAppearance };
+  function splitWords(sentence) {
+    return sentence.split(/([\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’‑-][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*)/u);
+  }
+  function renderWords(state, sentence, row, line) {
+    const dialogue = sentence.replace(/([.!?])\s*([-–—])\s+(?=\S)/g, '$1\n$2 ');
+    let tokenOffset = 0;
+    for (const [index, token] of splitWords(dialogue).entries()) {
+      if (index % 2 === 0) { if (token) line.append(token); continue; }
+      const word = button(token); word.className = 'word';
+      const offset = sentence.indexOf(token, tokenOffset);
+      word.dataset.offset = Math.max(0, offset);
+      if (offset >= 0) tokenOffset = offset + token.length;
+      bindWord(state, word, token, sentence, row);
+      line.append(word);
+    }
+  }
+  return { display, clearCaption, showPage, applySecondaryAppearance, splitWords, renderWords };
 };

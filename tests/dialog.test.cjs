@@ -68,6 +68,67 @@ test('OpenRouter retry replaces only sentence translation, retains alternatives 
   } finally { await browser.close(); }
 });
 
+test('a preview selection survives lookup, on-demand analysis, returning to the first translation and Anki', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 360, height: 650 } });
+    await page.setContent('<video style="width:320px;height:180px"></video>');
+    await page.evaluate(() => {
+      window.requests = [];
+      const local = { lemma: 'go', inflection: 'past', translation: 'идти', senses: [{ translations: ['идти', 'ехать'] }] };
+      window.browser = { storage: { local: { get: async () => ({ enghelperSettings: { showAnalysis: true } }) }, onChanged: { addListener() {} } }, runtime: { onMessage: { addListener() {} }, sendMessage: async request => {
+        window.requests.push(request);
+        switch (request.action) {
+          case 'lookupPreview': return { ok: true, result: local };
+          case 'lookup': return new Promise(resolve => { window.finishLookup = () => resolve({ ok: true, result: { ...local, sentenceTranslation: 'Мы поехали домой.', alignedSentence: 'поехали' } }); });
+          case 'retranslate': return { ok: true, result: { sentenceTranslation: 'Мы отправились домой.', alignedSentence: 'отправились' } };
+          case 'explainContext': return { ok: true, result: { explanation: 'Здесь — движение домой.', lemma: 'go', inflection: 'прошедшее время' } };
+          case 'explainGrammar': return { ok: true, result: { grammar: 'Past Simple <img src=x>' } };
+          default: return { ok: true };
+        }
+      } } };
+    });
+    for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
+    await page.locator('input[type=file]').setInputFiles({ name: 'analysis.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\nWe went home.\n') });
+    await page.getByRole('button', { name: 'went', exact: true }).click();
+    const card = page.getByRole('dialog', { name: 'Dictionary' });
+    const choice = card.getByRole('button', { name: 'ехать' });
+    await choice.click();
+    await page.evaluate(() => window.finishLookup());
+    await card.locator('.inflection').waitFor();
+    assert.equal(await card.locator('.morphology').count(), 0);
+    assert.equal(await choice.getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.evaluate(() => requests.some(r => r.action.startsWith('explain'))), false);
+    await card.getByRole('button', { name: 'Explain meaning' }).click();
+    await card.getByText(/Здесь — движение домой/).waitFor();
+    assert.equal(await choice.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(41, 75, 99)');
+    assert.equal(await card.getByRole('button', { name: 'Explain meaning' }).evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 239, 0)');
+    assert.equal(await card.locator('.analysis-output').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(41, 41, 41)');
+    await card.getByRole('button', { name: 'Grammar' }).click();
+    await card.getByText(/Past Simple <img/).waitFor();
+    assert.equal(await card.getByText(/Здесь — движение домой/).count(), 0);
+    await card.getByRole('button', { name: 'Explain meaning' }).click();
+    await card.getByText(/Здесь — движение домой/).waitFor();
+    assert.equal(await card.locator('img').count(), 0);
+    assert.deepEqual(await page.evaluate(() => requests.filter(r => r.action.startsWith('explain')).map(r => [r.word, r.sentence])), [['went', 'We went home.'], ['went', 'We went home.']]);
+    await card.getByRole('button', { name: 'Translate again' }).click();
+    await card.getByText('отправились', { exact: true }).waitFor();
+    await card.getByRole('button', { name: 'Previous translation' }).click();
+    const mark = card.locator('.sentence-translation mark');
+    assert.equal(await mark.textContent(), 'поехали');
+    for (const highlight of [card.locator('.context mark'), mark]) {
+      assert.equal(await highlight.evaluate(el => getComputedStyle(el).color), 'rgb(229, 193, 0)');
+      assert.equal(await highlight.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+    }
+    await card.getByRole('button', { name: '+ Anki' }).click();
+    const panel = page.getByRole('dialog', { name: 'Anki Export' });
+    assert.equal(await panel.locator('[name=translation]').inputValue(), 'ехать');
+    assert.equal(await panel.locator('[name=sentenceTranslation]').inputValue(), 'Мы поехали домой.');
+  } finally { await browser.close(); }
+});
+
 test('secondary subtitle row uses its independent live appearance settings', async () => {
   const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
     ? await firefox.launch({ headless: true })
@@ -165,6 +226,9 @@ test('dictionary outside dismissal, lookup races, manual export, keyboard focus 
     assert.equal(await dictionary.getByText('Local definition', { exact: true }).count(), 1, 'local dictionary information appears before remote lookup completes');
     await page.keyboard.press('Shift+Tab');
     assert.equal(await dictionary.getByRole('button', { name: 'Close', exact: true }).evaluate(node => node.getRootNode().activeElement === node), true);
+    assert.equal(await dictionary.getByRole('button', { name: /Find all:/ }).count(), 0);
+    await page.keyboard.press('Tab');
+    assert.equal(await dictionary.getByRole('button', { name: 'Быстрый перевод', exact: true }).evaluate(node => node.getRootNode().activeElement === node), true);
     await page.keyboard.press('Tab');
     assert.equal(await dictionary.getByRole('button', { name: 'Speak', exact: true }).count(), 0);
     assert.equal(await dictionary.getByRole('button', { name: '+ Anki', exact: true }).evaluate(node => node.getRootNode().activeElement === node), true, 'Tab wraps to the first popup control');
@@ -352,7 +416,11 @@ test('dictionary card renders available metadata and omits absent optional detai
     }
     await page.setViewportSize({ width: 800, height: 650 });
     assert.equal(await card.locator('.sentence-translation').textContent(), 'Сандвейв подтверждает это.');
-    assert.deepEqual(await card.getByRole('button').allTextContents(), ['+ Anki', '×', '↻']);
+    assert.deepEqual(await card.locator('.hero button, .sentence-translation-row button:visible, .analysis-actions button').allTextContents(), ['+ Anki', '×', '↻']);
+    assert.deepEqual(await card.locator('.hero .anki').evaluate(button => {
+      const style = getComputedStyle(button);
+      return { background: style.backgroundColor, border: style.borderTopColor, color: style.color, weight: style.fontWeight };
+    }), { background: 'rgb(57, 57, 63)', border: 'rgb(80, 80, 87)', color: 'rgb(233, 233, 237)', weight: '400' });
     assert.deepEqual(await card.evaluate(node => {
       const style = getComputedStyle(node);
       return { width: node.getBoundingClientRect().width, padding: style.padding, gap: style.gap,
@@ -360,8 +428,8 @@ test('dictionary card renders available metadata and omits absent optional detai
         word: getComputedStyle(node.querySelector('.term')).fontSize, level: getComputedStyle(node.querySelector('.level')).backgroundColor,
         example: getComputedStyle(node.querySelector('.example')).fontStyle,
         translation: getComputedStyle(node.querySelector('.sentence-translation')).fontStyle };
-    }), { width: 460, padding: '10px 14px 12px', gap: '6px', background: 'rgba(28, 28, 32, 0.96)',
-      definition: '16px', word: '22px', level: 'rgb(59, 120, 196)', example: 'normal', translation: 'normal' });
+    }), { width: 460, padding: '10px 14px 12px', gap: '6px', background: 'rgba(28, 28, 28, 0.96)',
+      definition: '16px', word: '27px', level: 'rgb(59, 120, 196)', example: 'normal', translation: 'normal' });
     await card.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('button', { name: 'Soundwave', exact: true }).click();
     const minimalCard = page.getByRole('dialog', { name: 'Dictionary', exact: true });
@@ -407,7 +475,7 @@ test('dictionary popup omits pronunciation and never loads it from preview or fi
       assert.equal(await page.evaluate(() => window.audioCreations), 0);
       assert.equal(audioRequests, 0, 'pronunciation must not be requested even when dictionary data contains audioUrl');
     }
-    assert.deepEqual(await card.getByRole('button').allTextContents(), ['+ Anki', '×', '↻']);
+    assert.deepEqual(await card.locator('.hero button, .sentence-translation-row button:visible, .analysis-actions button').allTextContents(), ['+ Anki', '×', '↻']);
     assert.equal(await card.evaluate(node => node.scrollWidth > node.clientWidth), false);
   } finally { await browser.close(); }
 });
@@ -716,7 +784,7 @@ test('phrasal verbs use ordered adjacent words, inflections and phrase highlight
   } finally { await browser.close(); }
 });
 
-test('audio range starts around the clicked word and keeps complete sentence text synchronized during free adjustment', async () => {
+test('audio range starts with the complete reconstructed sentence and keeps text synchronized during free adjustment', async () => {
   const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
     ? await firefox.launch({ headless: true })
     : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
@@ -739,8 +807,7 @@ test('audio range starts around the clicked word and keeps complete sentence tex
     assert.equal(await range.count(), 1);
     assert.equal(await range.locator('input[type=range]').count(), 2);
     const viewport = await panel.getByLabel('Audio start').evaluate(input => ({ min: Number(input.min), max: Number(input.max), start: Number(input.value), end: Number(input.parentElement.querySelector('.audio-range-end').value) }));
-    const wordTime = 2.025 + 'Target'.length / 2 / 'Target begins'.length * (4.015 - 2.025);
-    const end = wordTime + 2.5;
+    const end = 6.075;
     assert.ok(Math.abs(viewport.min - 0.025) < 1e-9);
     assert.ok(Math.abs(viewport.max - (end + 2)) < 1e-9);
     assert.ok(Math.abs((viewport.start + viewport.end) / 2 - (viewport.min + viewport.max) / 2) < 1e-9, 'initial clip is centered in the available viewport');
@@ -827,7 +894,7 @@ test('native active subtitle track supplies complete expandable audio sentence b
       ['end', 'End', 0, 2]
     ];
     for (const [edge, key, first, last] of steps) {
-      await panel.getByLabel('Audio ' + edge).press(key);
+      await panel.getByLabel('Audio ' + edge).press(key.startsWith('Arrow') ? 'Shift+' + key : key);
       const start = [0, 2, 4][first], end = [2, 4, 6][last];
       assert.equal(await panel.getByLabel('Audio start').inputValue(), String(start), edge + ' ' + key);
       assert.equal(await panel.getByLabel('Audio end').inputValue(), String(end), edge + ' ' + key);
@@ -910,6 +977,7 @@ test('recording pauses and stops when the selected subtitle end boundary is reac
       } } };
     });
     for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
+    await page.evaluate(() => { SubplayerAudioProcessing.process = async (_context, blob) => ({ blob, quiet: false }); });
     await page.locator('input[type=file]').setInputFiles({ name: 'audio.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:02,000\nBefore.\n\n2\n00:00:02,000 --> 00:00:06,000\nTarget sentence.\n\n3\n00:00:06,000 --> 00:00:08,000\nAfter.\n') });
     await page.getByRole('button', { name: 'Target', exact: true }).click();
     await page.getByRole('button', { name: '+ Anki', exact: true }).click();
@@ -925,11 +993,15 @@ test('recording pauses and stops when the selected subtitle end boundary is reac
     assert.equal(await page.evaluate(() => window.stoppedAt), 6, 'MediaRecorder must stop at the selected sentence endpoint');
     await panel.getByText('Recorded — ready to export', { exact: true }).waitFor();
     await panel.getByRole('button', { name: 'Replay segment', exact: true }).click();
-    await page.evaluate(() => { window.replayAudio.currentTime = 4; window.replayAudio.dispatchEvent(new Event('timeupdate')); });
-    assert.equal(await page.evaluate(() => window.replayAudio.paused), true, 'replay must stop at the selected clip duration');
+    await page.evaluate(() => window.replayAudio.dispatchEvent(new Event('ended')));
+    await panel.getByText('Segment finished', { exact: true }).waitFor();
     assert.equal(await panel.getByRole('button', { name: 'Download audio', exact: true }).isEnabled(), true);
     await panel.getByLabel('Audio start').press('ArrowLeft');
-    assert.equal(await panel.getByLabel('Audio start').inputValue(), '0');
+    assert.equal(await panel.getByLabel('Audio start').inputValue(), '1.95');
+    await panel.getByLabel('Audio end').press('ArrowUp');
+    assert.equal(await panel.getByLabel('Audio end').inputValue(), '6.05');
+    await panel.getByLabel('Audio end').press('ArrowDown');
+    assert.equal(await panel.getByLabel('Audio end').inputValue(), '6');
     assert.equal(await panel.locator('[name=sentence]').inputValue(), 'Before. Target sentence.');
     assert.equal(await panel.getByRole('button', { name: 'Download audio', exact: true }).isDisabled(), true);
     await panel.getByRole('button', { name: 'Export', exact: true }).click();
@@ -980,7 +1052,7 @@ test('video audio capture retries a fallback stream and reports no-track failure
     });
     await page.getByRole('button', { name: 'Target', exact: true }).click();
     await page.getByRole('button', { name: '+ Anki', exact: true }).click();
-    await panel.getByText('Video audio unavailable: Video audio capture unavailable (no accessible audio track)', { exact: true }).waitFor();
+    await panel.getByText(/No accessible audio track\. Select an audio track/).waitFor();
     assert.deepEqual(await page.evaluate(() => window.captureCalls.slice(-2)), ['standard-empty', 'moz-empty']);
   } finally { await browser.close(); }
 });
@@ -1018,7 +1090,7 @@ test('audio range refreshes sentence translation and ignores stale responses and
     await panel.locator('summary').click();
     await panel.locator('[name=definition]').fill('Manual definition');
 
-    await panel.getByLabel('Audio end').press('ArrowRight');
+    await panel.getByLabel('Audio end').press('Shift+ArrowRight');
     assert.equal(await panel.locator('[name=sentence]').inputValue(), 'Target sentence. After.');
     assert.equal(await translation.inputValue(), '', 'a new range must not retain the previous translation');
     await page.waitForFunction(() => window.pendingTranslations['Target sentence. After.']);
@@ -1034,7 +1106,7 @@ test('audio range refreshes sentence translation and ignores stale responses and
     assert.equal(await panel.locator('[name=definition]').inputValue(), 'Manual definition');
     assert.equal(await panel.locator('[name=translation]').inputValue(), 'Word translation');
 
-    await panel.getByLabel('Audio end').press('ArrowLeft');
+    await panel.getByLabel('Audio end').press('Shift+ArrowLeft');
     await page.waitForFunction(() => window.pendingTranslations['Before. Target sentence.']);
     await translation.fill('Manual translation');
     await page.evaluate(() => window.pendingTranslations['Before. Target sentence.']({ ok: true, result: { sentenceTranslation: 'Late automatic translation' } }));
@@ -1149,7 +1221,50 @@ test('audio timeline places sentence starts under the range and zoom preserves t
   } finally { await browser.close(); }
 });
 
-test('arrow mode seeks to adjacent cues and respects edit controls and settings changes', async () => {
+test('expression selection recognizes phrases, separable verbs and contractions without crossing punctuation', async () => {
+  const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<div id="caption"></div>');
+    await page.addScriptTag({ path: 'extension/subtitles/selection.js' });
+    const results = await page.evaluate(async () => {
+      const caption = document.querySelector('#caption');
+      const state = { caption, visible: true, lookupGeneration: 0 };
+      let result;
+      const selection = SubplayerSelection({ states: [state], send: async () => null,
+        showWord: (_state, selected, _sentence, phrase, _word, highlight, nodes, phrasal) => {
+          result = { selected, phrase, highlight, words: nodes.map(node => node.textContent), phrasal };
+        } });
+      async function click(text, index) {
+        state.phraseStart = null; caption.replaceChildren();
+        const row = document.createElement('div'); caption.append(row);
+        const parts = text.split(/([a-z]+(?:['’][a-z]+)?)/i);
+        for (let i = 0; i < parts.length; i++) {
+          if (i % 2 === 0) row.append(parts[i]);
+          else { const word = document.createElement('button'); word.className = 'word'; word.textContent = parts[i]; row.append(word); selection.bindWord(state, word, parts[i], text, row); }
+        }
+        row.querySelectorAll('.word')[index].click();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        return result;
+      }
+      return [await click('A piece of cake!', 2), await click('As far as I know.', 4),
+        await click('Make a decision.', 1), await click('You might as well go.', 2),
+        await click('She turned it off.', 2), await click('gonna', 0), await click('gotta', 0),
+        await click("would've", 0), await click('A piece, of cake.', 1)];
+    });
+    assert.deepEqual(results.slice(0, 5).map(result => result.selected), ['A piece of cake', 'As far as I know', 'make a decision', 'You might as well', 'turn off']);
+    assert.equal(results[4].highlight, 'turned it off');
+    assert.deepEqual(results[4].words, ['turned', 'it', 'off']);
+    assert.equal(results[4].phrasal, true);
+    assert.deepEqual(results.slice(5).map(result => result.selected), ['going to', 'got to', 'would have', 'piece']);
+    assert.deepEqual(results.slice(5, 8).map(result => result.highlight), ['gonna', 'gotta', "would've"]);
+    assert.equal(results[8].phrase, false);
+  } finally { await browser.close(); }
+});
+
+test('arrow mode seeks between sentences across and within cues and respects edit controls and settings changes', async () => {
   const browser = process.env.SUBPLAYER_BROWSER === 'firefox'
     ? await firefox.launch({ headless: true })
     : await chromium.launch({ executablePath: process.env.SUBPLAYER_CHROMIUM, headless: true, args: ['--no-sandbox'] });
@@ -1165,10 +1280,16 @@ test('arrow mode seeks to adjacent cues and respects edit controls and settings 
     });
     for (const path of require('./content-scripts.cjs')) await page.addScriptTag({ path });
     await page.locator('input[type=file]').setInputFiles({ name: 'test.srt', mimeType: 'text/plain',
-      buffer: Buffer.from('1\n00:00:00,000 --> 00:00:02,000\nOne\n\n2\n00:00:04,000 --> 00:00:06,000\nTwo\n') });
+      buffer: Buffer.from('1\n00:00:00,000 --> 00:00:02,000\nAre you\n\n' +
+        '2\n00:00:02,000 --> 00:00:04,000\nready?\n\n' +
+        '3\n00:00:04,000 --> 00:00:08,000\nYes. Next.\n') });
     await page.locator('.word').first().waitFor();
     const time = () => page.locator('video').evaluate(video => video.currentTime);
     await page.keyboard.press('ArrowRight');
+    assert.equal(await time(), 4, 'skip the continuation of the current sentence');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await time(), 6, 'reach the second sentence in the same cue');
+    await page.keyboard.press('ArrowLeft');
     assert.equal(await time(), 4);
     await page.keyboard.press('ArrowLeft');
     assert.equal(await time(), 0);

@@ -224,6 +224,94 @@ test('YouTube timedtext resource observed before attachment is acquired from buf
   } finally { await browser.close(); }
 });
 
+test('YouTube metadata loads complete rolling subtitles before playback or a timedtext request', async () => {
+  const { browser, page } = await launch(false);
+  const url = 'https://www.youtube.com/api/timedtext?v=sFck88rcl4s&lang=en&fmt=json3';
+  try {
+    await page.evaluate(url => {
+      const data = {
+        videoDetails: { videoId: 'sFck88rcl4s' },
+        captions: { playerCaptionsTracklistRenderer: {
+          captionTracks: [
+            { baseUrl: 'https://example.com/api/timedtext?v=sFck88rcl4s&lang=en' },
+            { baseUrl: '/api/timedtext?v=previous-video&lang=en' },
+            { baseUrl: '/api/timedtext?v=sFck88rcl4s&lang=en&sq=0' },
+            { baseUrl: url }
+          ]
+        } }
+      };
+      document.querySelector('.html5-video-player').getPlayerResponse = () => data;
+      window.youtubeResponse = JSON.stringify({ events: [
+        { tStartMs: 1000, dDurationMs: 5000, segs: [{ utf8: 'We' }] },
+        { tStartMs: 2000, dDurationMs: 5000, segs: [{ utf8: 'We need' }] },
+        { tStartMs: 3000, dDurationMs: 2000, segs: [{ utf8: 'We need help.' }] },
+        { tStartMs: 20000, dDurationMs: 2000, segs: [{ utf8: 'Another sentence.' }] }
+      ] });
+    }, url);
+    await loadExtension(page);
+    await page.waitForFunction(() => document.querySelector('video').__subplayerState?.captionSource.transcriptSource().count === 2);
+    const result = await page.evaluate(async () => {
+      const video = document.querySelector('video');
+      const source = video.__subplayerState.captionSource;
+      return { requests: window.fetchRequests, paused: video.paused, time: video.currentTime,
+        partial: !!source.transcriptSource().partial, cues: source.getSelectedCues({ transcript: true }) };
+    });
+    assert.deepEqual(result, { requests: [url], paused: true, time: 0, partial: false, cues: [
+      { start: 1, end: 5, text: 'We need help.', estimated: true },
+      { start: 20, end: 22, text: 'Another sentence.', estimated: false }
+    ] });
+  } finally { await browser.close(); }
+});
+
+test('DOM fallback hides growing fragments, collapses overlapping captions and avoids replay duplicates', async () => {
+  const { browser, page } = await launch();
+  try {
+    const rows = await page.evaluate(() => {
+      const video = document.querySelector('video');
+      Object.defineProperty(video, 'currentTime', { configurable: true, writable: true, value: 0 });
+      const source = video.__subplayerState.captionSource;
+      const caption = document.createElement('span');
+      caption.className = 'ytp-caption-segment';
+      document.querySelector('.html5-video-player').append(caption);
+      const sample = (time, text) => {
+        video.currentTime = time;
+        caption.textContent = text;
+        video.dispatchEvent(new Event('timeupdate'));
+        return source.getSelectedCues({ transcript: true });
+      };
+      const drafts = [sample(1, 'Today'), sample(1.2, 'Today we need'), sample(1.5, 'we need to'), sample(1.7, 'we need to che')];
+      const completed = sample(2, 'need to check.');
+      const finished = sample(3, '');
+      video.dispatchEvent(new Event('seeking'));
+      sample(1, 'Today we need to check.');
+      const replay = sample(3, '');
+      sample(6, 'Today we need to check.');
+      const repeated = sample(7, '');
+      const partial = source.transcriptSource().partial;
+      const wordDrafts = [sample(8, 'I'), sample(8.2, 'went')].map(cues => cues.length);
+      const wordCue = sample(8.4, 'home.').at(-1);
+      sample(9, 'Old video.');
+      history.pushState({}, '', '/watch?v=new-video');
+      window.dispatchEvent(new Event('yt-navigate-finish'));
+      const stale = source.getSelectedCues({ transcript: true });
+      const next = sample(1, 'New video.');
+      return { drafts, completed, finished, replay, repeated, wordDrafts, wordCue, partial, stale, next };
+    });
+    assert.deepEqual(rows.drafts, [[], [], [], []]);
+    assert.deepEqual(rows.completed.map(cue => cue.text), ['Today we need to check.']);
+    assert.deepEqual(rows.finished, [{ start: 1, end: 3, text: 'Today we need to check.', estimated: true }]);
+    assert.deepEqual(rows.replay, rows.finished);
+    assert.deepEqual(rows.repeated.map(cue => [cue.start, cue.end, cue.text]), [
+      [1, 3, 'Today we need to check.'], [4, 7, 'Today we need to check.']
+    ]);
+    assert.deepEqual(rows.wordDrafts, [2, 2]);
+    assert.equal(rows.wordCue.text, 'I went home.');
+    assert.equal(rows.partial, true);
+    assert.deepEqual(rows.stale, []);
+    assert.deepEqual(rows.next.map(cue => cue.text), ['New video.']);
+  } finally { await browser.close(); }
+});
+
 test('timedtext resources from non-YouTube pages are ignored', async () => {
   const { browser, page } = await launch(true, 'https://example.com/watch?v=sFck88rcl4s');
   try {

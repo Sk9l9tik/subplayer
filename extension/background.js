@@ -4,25 +4,36 @@ browser.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") return browser.tabs.create({ url: browser.runtime.getURL("guide.html") });
 });
 
-const ACTIONS = new Set(["lookup", "lookupPreview", "explainPhrase", "retranslate", "export", "editLast", "prefetch", "status"]);
+const ACTIONS = new Set(["lookup", "lookupPreview", "explainPhrase", "explainContext", "explainGrammar", "retranslate",
+  "export", "editLast", "checkAnki", "undoExport", "retryQueue", "removeQueued", "prefetch", "status"]);
+const ANKI_ACTIONS = new Set(["export", "checkAnki", "editLast", "undoExport", "retryQueue", "removeQueued"]);
+let pendingAnki = 0;
 let warming = false;
 let pending = 0;
 let generation = 0;
-const lookups = new Map();
 const dictionaryEntries = new Map();
 const bytes = value => new TextEncoder().encode(value).length;
 
 browser.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && (changes.enghelperSettings || changes.dictionaryRevision)) {
+  if (area !== 'local') return;
+  if (changes.enghelperSettings || changes.dictionaryRevision) {
     generation++;
-    lookups.clear();
     dictionaryEntries.clear();
+  }
+  if (changes.enghelperSettings || changes.dictionaryRevision || changes.translationCacheMinutes) {
+    return SubplayerTranslationCache.invalidate(changes);
   }
 });
 
 function validate(message) {
   if (bytes(JSON.stringify(message)) > 2 * 1024 * 1024) throw new Error("Request is too large.");
-  if (message.action === "editLast") return;
+  if (["editLast", "retryQueue"].includes(message.action)) return;
+  if (["undoExport", "removeQueued"].includes(message.action)) {
+    if (typeof message.id !== "string" || !message.id || message.id.length > 128) throw new Error("Invalid export ID.");
+    return;
+  }
+  if (message.updateNoteId !== undefined && message.updateNoteId !== "last" &&
+      (!Number.isSafeInteger(message.updateNoteId) || message.updateNoteId < 1)) throw new Error("Invalid note ID.");
   if (message.action === "prefetch") {
     if (typeof message.sentence !== "string" || bytes(message.sentence) > 8192 ||
         !Array.isArray(message.words) || message.words.length > 16 ||
@@ -65,7 +76,19 @@ async function dictionaryEntry(word, sentence) {
 
 async function dispatch(message) {
   const stored = await browser.storage.local.get("enghelperSettings");
-  const config = SubplayerLookup.settings(stored.enghelperSettings);
+  if (message.action === "retryQueue") return SubplayerQueue.retry(true);
+  if (message.action === "removeQueued") return SubplayerQueue.remove(message.id);
+  const preferences = stored.enghelperSettings || {};
+  const { ankiKey, ankiDeck, ankiModel, ankiFields, ankiCustomFields } = preferences;
+  const config = SubplayerLookup.settings(ANKI_ACTIONS.has(message.action) ? { ankiKey, ankiDeck, ankiModel } : preferences);
+  Object.assign(config, { ankiFields, ankiCustomFields });
+  if (message.action === "undoExport") return SubplayerQueue.undo(message.id, config);
+  if (message.action === "checkAnki") {
+    const notes = await SubplayerAnki.findNotes(message.word, config);
+    return { notes };
+  }
+  if (message.action === "explainGrammar") return SubplayerLookup.explainGrammar(message, config);
+  if (message.action === "explainContext") return SubplayerLookup.explainContext(message, config);
   if (message.action === "editLast") return SubplayerAnki.editLast(config);
   if (message.action === "explainPhrase") return SubplayerLookup.explainPhrase(message, config);
   if (message.action === "status") {
@@ -74,7 +97,7 @@ async function dispatch(message) {
     try { available = (await SubplayerAnki.status(config)).available === true; }
     catch (error) { warning = error.message; }
     const translationConfig = message.checkTranslation && message.translationSettings !== undefined ? SubplayerLookup.settings(message.translationSettings) : config;
-    const translationConfigured = !!(translationConfig.openRouterKey && translationConfig.openRouterModels.length);
+    const translationConfigured = !!(translationConfig.openRouterKey && (translationConfig.modelLists?.translation || translationConfig.openRouterModels).length);
     let translationAvailable = null;
     if (message.checkTranslation && translationConfigured) {
       try {
@@ -96,7 +119,7 @@ async function dispatch(message) {
   if (message.action === "retranslate") return SubplayerLookup.retranslate(message, entry, config);
   return message.action === "lookup"
     ? SubplayerLookup.lookup(message, entry, config)
-    : SubplayerAnki.exportNote(message, entry, config);
+    : SubplayerQueue.submit(message, entry, config);
 }
 
 browser.runtime.onMessage.addListener((message, sender) => {
@@ -119,24 +142,15 @@ browser.runtime.onMessage.addListener((message, sender) => {
       finally { warming = false; }
     })();
   }
-  const key = ["lookup", "explainPhrase"].includes(message.action) ? JSON.stringify([message.action, message.word, message.sentence, message.surface]) : null;
-  const cached = key && lookups.get(key);
-  if (cached && Date.now() - cached.time < 300000) return Promise.resolve(cached.response);
-  if (pending >= 4) return Promise.resolve({ ok: false, error: "EngHelper is busy. Try again shortly." });
-  pending++;
-  const started = generation;
-  return dispatch(message)
-    .then(result => {
-      const response = { ok: true, result };
-      if (key && started === generation && !result.warning && JSON.stringify(response).length < 16000) {
-        lookups.delete(key);
-        lookups.set(key, { time: Date.now(), response });
-        if (lookups.size > 32) lookups.delete(lookups.keys().next().value);
-      }
-      return response;
-    })
+  // An offline duplicate probe must not crowd out dictionary or model lookups.
+  const anki = ANKI_ACTIONS.has(message.action);
+  if ((anki ? pendingAnki : pending) >= 4) return Promise.resolve({ ok: false, error: "EngHelper is busy. Try again shortly." });
+  if (anki) pendingAnki++; else pending++;
+  const run = async () => ({ ok: true, result: await dispatch(message) });
+  const cacheable = !sender.tab?.incognito && ['lookup', 'explainPhrase'].includes(message.action);
+  return (cacheable ? SubplayerTranslationCache.lookup(message, run) : run())
     .catch(error => ({ ok: false, error: String(error.message || error).slice(0, 1000) }))
-    .finally(() => { pending--; });
+    .finally(() => { if (anki) pendingAnki--; else pending--; });
 });
 
 function post(port, event) {
@@ -170,12 +184,29 @@ if (browser.runtime.onConnect) browser.runtime.onConnect.addListener(port => {
   });
 });
 
+// Firefox requires sidebarAction.toggle() during the user gesture, before any await.
+// Keep the placement available synchronously even when the event page wakes for a command.
+if (browser.sidebarAction) {
+  browser.storage.local.get('transcriptPlacement').then(({ transcriptPlacement }) => {
+    localStorage.transcriptPlacement = transcriptPlacement === 'overlay' ? 'overlay' : 'side';
+  });
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.transcriptPlacement) {
+      localStorage.transcriptPlacement = changes.transcriptPlacement.newValue === 'overlay' ? 'overlay' : 'side';
+    }
+  });
+}
 const toggling = new Set();
 browser.commands.onCommand.addListener(async command => {
-  if (command !== "toggle-subtitles" && command !== "reset-position") return;
+  if (command === 'toggle-transcript-alt') command = 'toggle-transcript';
+  if (command !== "toggle-subtitles" && command !== "reset-position" && command !== "toggle-transcript") return;
+  if (command === 'toggle-transcript' && browser.sidebarAction && localStorage.transcriptPlacement !== 'overlay') {
+    return browser.sidebarAction.toggle();
+  }
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   if (tab?.id === undefined) return;
   if (command === "reset-position") return browser.tabs.sendMessage(tab.id, { action: "resetPosition" }).catch(() => {});
+  if (command === "toggle-transcript") return browser.tabs.sendMessage(tab.id, { action: "transcript" }).catch(() => {});
   if (toggling.has(tab.id)) return;
   toggling.add(tab.id);
   try {

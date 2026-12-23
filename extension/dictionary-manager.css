@@ -4,7 +4,7 @@
   margin: auto;
   padding: 0;
   overflow-y: auto;
-  border: 1px solid #48444d;
+  border: 1px solid var(--subplayer-field-border);
   border-radius: 8px;
   background: #17161b;
   color: #f3f1f4;
@@ -24,7 +24,7 @@
   align-items: center;
   gap: 12px;
   padding: 14px 18px;
-  border-bottom: 1px solid #39353e;
+  border-bottom: 1px solid var(--subplayer-button-border);
   background: #17161b;
 }
 
@@ -45,7 +45,7 @@
 .dictionary-manager-group h3 {
   margin: 0;
   padding: 10px 12px;
-  background: #211f24;
+  background: var(--subplayer-control-bg);
 }
 
 .dictionary-source {
@@ -54,7 +54,7 @@
   align-items: center;
   gap: 12px;
   padding: 12px;
-  border-top: 1px solid #39353e;
+  border-top: 1px solid var(--subplayer-button-border);
 }
 
 .dictionary-source-info {
@@ -68,7 +68,7 @@
 
 .dictionary-source label {
   margin: 0;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .dictionary-source label>span {
@@ -80,7 +80,7 @@
   width: 18px;
   min-height: 18px;
   margin: 0;
-  accent-color: #ed4f8b;
+  accent-color: var(--accent);
 }
 
 .dictionary-source-delete {
@@ -90,7 +90,7 @@
 .dictionary-manager-import {
   margin-top: 18px;
   padding-top: 4px;
-  border-top: 1px solid #39353e;
+  border-top: 1px solid var(--subplayer-button-border);
 }
 
 .dictionary-manager-import input[type=file] {
@@ -102,8 +102,8 @@
   bottom: 0;
   margin: 0;
   padding: 10px 18px;
-  background: #211f24;
-  border-top: 1px solid #39353e;
+  background: var(--subplayer-control-bg);
+  border-top: 1px solid var(--subplayer-button-border);
   overflow-wrap: anywhere;
 }
 

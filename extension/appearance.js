@@ -4,8 +4,7 @@
   const defaults = Object.freeze({
     color: '#ffffff',
     size: 34,
-    wordColor: '#aaa32c',
-    phraseColor: '#3886ce',
+    wordColor: '#dbd129',
     weight: 400,
     outlineColor: '#000000',
     outlineWidth: 0,
@@ -48,7 +47,6 @@
   const rules = {
     color: { type: 'color' },
     wordColor: { type: 'color' },
-    phraseColor: { type: 'color' },
     size: { min: 8, max: 96, step: 1 },
     weight: { min: 100, max: 900, step: 100 },
     outlineColor: { type: 'color' },
@@ -78,7 +76,18 @@
     if (rule.type === 'boolean') return typeof value === 'boolean';
     if (rule.type === 'alignment') return value === 'top' || value === 'bottom';
     if (rule.type === 'textAlignment') return value === 'left' || value === 'center' || value === 'right';
-    if (rule.type === 'language') return value === 'auto' || typeof value === 'string' && /^[a-z]{2,3}$/.test(value);
+    if (rule.type === 'language') {
+      if (typeof value !== 'string') return false;
+      if (value === 'auto' || /^[a-z]{2,3}$/.test(value)) return true;
+      if (!value.startsWith('track:[') || value.length > 1300) return false;
+      try {
+        const track = JSON.parse(value.slice(6));
+        return Array.isArray(track) && track.length === 4 && /^subtitles$|^captions$/.test(track[0]) &&
+          typeof track[0] === 'string' && typeof track[1] === 'string' && track[1].length <= 35 &&
+          typeof track[2] === 'string' && track[2].length <= 160 && Number.isSafeInteger(track[3]) && track[3] >= 0 &&
+          value === 'track:' + JSON.stringify(track);
+      } catch (_) { return false; }
+    }
     if (typeof value !== 'number' || !Number.isFinite(value) || value < rule.min || value > rule.max) return false;
     const units = (value - rule.min) / rule.step;
     return Math.abs(units - Math.round(units)) < 1e-8;
@@ -142,14 +151,13 @@
     const value = normalize(settings);
     const style = element.style;
     style.setProperty('--word-highlight', value.wordColor);
-    style.setProperty('--phrase-highlight', value.phraseColor);
     style.color = value.color;
     style.fontSize = value.size + 'px';
     style.fontWeight = String(value.weight);
     style.fontFamily = value.fontFamily;
     style.letterSpacing = value.letterSpacing + 'px';
     style.fontStyle = value.italic ? 'italic' : 'normal';
-    const fontHeight = Math.ceil(measureFontHeight(value));
+    const fontHeight = measureFontHeight(value);
     const paintPadding = value.outlineWidth + (value.shadowWidth > 0 ? value.shadowWidth + 2 : 0);
     const linePadding = Math.ceil(Math.max(3, (value.size * value.lineHeight - fontHeight) / 2, paintPadding));
     style.lineHeight = (fontHeight + linePadding * 2) + 'px';
@@ -171,7 +179,7 @@
     style.fontFamily = value.fontFamily;
     style.letterSpacing = value.letterSpacing + 'px';
     style.fontStyle = value.italic ? 'italic' : 'normal';
-    const fontHeight = Math.ceil(measureFontHeight(value));
+    const fontHeight = measureFontHeight(value);
     const paintPadding = value.outlineWidth + (value.shadowWidth > 0 ? value.shadowWidth + 2 : 0);
     const linePadding = Math.ceil(Math.max(3, (value.size * value.lineHeight - fontHeight) / 2, paintPadding));
     style.lineHeight = (fontHeight + linePadding * 2) + 'px';

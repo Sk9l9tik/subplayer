@@ -126,9 +126,7 @@ test('live rolling DOM caption history exports shared words once with a bounded 
       { time: 4, text: 'need to get' }, { time: 5, text: 'to get stuff.' }
     ]);
     assert.equal(await panel.locator('[name=sentence]').inputValue(), 'We need to get stuff.');
-    const text = 'to get stuff.';
-    const wordTime = 5 + (text.indexOf('stuff') + 'stuff'.length / 2) / text.length * 2;
-    assert.ok(Math.abs(Number(await panel.getByLabel('Audio start').inputValue()) - (wordTime - 2.5)) < 1e-9);
+    assert.equal(Number(await panel.getByLabel('Audio start').inputValue()), 1);
     assert.equal(Number(await panel.getByLabel('Audio end').inputValue()), 7);
     await panel.getByRole('button', { name: 'Zoom out', exact: true }).click();
     assert.equal(await panel.locator('.audio-marker').count(), 1);
@@ -149,8 +147,7 @@ test('long cumulative DOM caption history exports one sentence and one start mar
       { time: 8, text: sentence }
     ]);
     assert.equal(await panel.locator('[name=sentence]').inputValue(), sentence);
-    const wordTime = 8 + (sentence.indexOf('stuff') + 'stuff'.length / 2) / sentence.length * 2;
-    assert.ok(Math.abs(Number(await panel.getByLabel('Audio start').inputValue()) - (wordTime - 2.5)) < 1e-9);
+    assert.equal(Number(await panel.getByLabel('Audio start').inputValue()), 1);
     assert.equal(Number(await panel.getByLabel('Audio end').inputValue()), 10);
     await panel.getByRole('button', { name: 'Zoom out', exact: true }).click();
     assert.equal(await panel.locator('.audio-marker').count(), 1);

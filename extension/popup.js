@@ -28,7 +28,10 @@
   const siteLabel = document.getElementById("appearance-site");
   const translations = {
     'Edit mode': 'Режим оформления', 'Regular': 'Обычный', 'Fullscreen': 'Полноэкранный',
-    'Word highlight': 'Выделение слова', 'Phrase highlight': 'Выделение фразы',
+    'Word highlight': 'Выделение слова', 'Transcript': 'Текст субтитров',
+    'Second subtitle track': 'Вторая дорожка субтитров', 'Saved track unavailable': 'Сохранённая дорожка недоступна',
+    'Unnamed track': 'Дорожка без названия',
+    'Choose another subtitle track from the current video. No automatic translation.': 'Выберите другую дорожку субтитров текущего видео. Автоматического перевода нет.',
     'Presets & backup': 'Пресеты и резервная копия', 'Preset name': 'Название пресета',
     'Save preset': 'Сохранить пресет', 'Saved presets': 'Сохранённые пресеты', 'Apply': 'Применить', 'Delete': 'Удалить',
     'Enter a preset name': 'Введите название пресета', 'Replace this preset?': 'Заменить этот пресет?',
@@ -47,10 +50,9 @@
   const preview = document.querySelector(".preview");
   const status = document.getElementById("appearance-status") || document.getElementById("status");
   const definitions = [
-    { group: "Languages", key: "secondaryLanguage", label: "Second subtitle language", type: "select", options: [["off", "Off"], ["auto", "Automatic (site subtitles)"], ["ru", "Russian"], ["en", "English"], ["es", "Spanish"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["pt", "Portuguese"], ["ja", "Japanese"], ["ko", "Korean"], ["zh", "Chinese"], ["uk", "Ukrainian"], ["ar", "Arabic"], ["tr", "Turkish"], ["pl", "Polish"]] },
+    { group: "Languages", key: "secondaryLanguage", label: "Second subtitle track", type: "select" },
     { group: "Styling and Hover", key: "color", label: "Subtitle Color", type: "color" },
     { group: "Styling and Hover", key: "wordColor", label: "Word highlight", type: "color" },
-    { group: "Styling and Hover", key: "phraseColor", label: "Phrase highlight", type: "color" },
     { group: "Styling and Hover", key: "outlineColor", label: "Subtitle Outline Color", type: "color" },
     { group: "Styling and Hover", key: "outlineWidth", label: "Subtitle Outline Thickness", type: "range", min: 0, max: 5, step: 0.1 },
     { group: "Styling and Hover", key: "shadowColor", label: "Subtitle Shadow Color", type: "color" },
@@ -100,6 +102,33 @@
   let operation = 0;
   let initialized = false;
   let openColorField;
+  let subtitleTracks = [];
+
+  function updateTrackPicker() {
+    const input = fields.get('secondaryLanguage').input;
+    const names = new Intl.DisplayNames([language], { type: 'language' });
+    const options = [new Option(t('Off'), 'off'), new Option(t('Automatic (site subtitles)'), 'auto')];
+    const used = new Map();
+    for (const track of subtitleTracks) {
+      const label = track.label || (/^[a-z]{2,3}$/.test(track.language) && names.of(track.language)) || t('Unnamed track');
+      const count = (used.get(label) || 0) + 1;
+      used.set(label, count);
+      options.push(new Option(count > 1 ? `${label} (${count})` : label, track.value));
+    }
+    let value = settings.secondaryLanguage;
+    if (!options.some(option => option.value === value)) {
+      const legacy = subtitleTracks.find(track => track.language === value);
+      if (legacy) value = legacy.value;
+      else {
+        const unavailable = new Option(t('Saved track unavailable'), '');
+        unavailable.disabled = true;
+        options.push(unavailable);
+        value = '';
+      }
+    }
+    input.replaceChildren(...options);
+    input.value = value;
+  }
 
   function closeColorPicker() {
     if (!openColorField) return;
@@ -131,10 +160,11 @@
     eyebrow.firstChild.textContent = t("LIVE PREVIEW") + " ";
     eyebrow.lastChild.textContent = " " + t("SAMPLE CAPTION");
     document.querySelector(".quick-actions").setAttribute("aria-label", t("Player actions"));
-    for (const [id, text] of [["toggle-subtitles", "Toggle subtitles"], ["player-controls", "Player controls"]]) {
-      document.getElementById(id).lastChild.textContent = t(text);
+    for (const [id, text] of [["toggle-subtitles", "Toggle subtitles"], ["player-controls", "Player controls"], ["transcript", "Transcript"]]) {
+      const control = document.getElementById(id);
+      if (control) control.lastChild.textContent = t(text);
     }
-    for (const [selector, text] of [[".preview-note", "Changes update as you edit"], [".appearance .section-heading .eyebrow", "MAKE IT YOURS"], [".appearance .section-heading h1, .appearance .section-heading h3", "Appearance"], ["#reset", "Reset"], ["#reset-position", "Restore subtitle position"], [".appearance-note", "Second subtitles appear only when the site exposes that language. No automatic translation."]]) document.querySelector(selector).textContent = t(text);
+    for (const [selector, text] of [[".preview-note", "Changes update as you edit"], [".appearance .section-heading .eyebrow", "MAKE IT YOURS"], [".appearance .section-heading h1, .appearance .section-heading h3", "Appearance"], ["#reset", "Reset"], ["#reset-position", "Restore subtitle position"], [".appearance-note", "Choose another subtitle track from the current video. No automatic translation."]]) document.querySelector(selector).textContent = t(text);
     document.querySelector(".options-link").textContent = t("Settings");
     const guide = document.querySelector(".guide-link");
     if (guide) guide.textContent = language === "ru" ? "Руководство" : "Guide";
@@ -163,7 +193,7 @@
   }
   window.addEventListener("subplayer-language-change", event => {
     language = event.detail === "ru" ? "ru" : "en";
-    if (initialized) translateStatic();
+    if (initialized) { translateStatic(); updateTrackPicker(); }
   });
   function setEnabled(enabled) {
     controls.querySelectorAll("input,select,button").forEach(element => { element.disabled = !enabled; });
@@ -175,7 +205,7 @@
     siteScope.checked = !!hostname && Object.hasOwn(profiles[sitesKey()] || {}, hostname);
     settings = api.resolve(profiles, hostname, fullscreen());
     if (!initialized) render();
-    translateStatic(); display(); updateSecondaryControls();
+    translateStatic(); updateTrackPicker(); display(); updateSecondaryControls();
   }
   function showPresets(selected) {
     const items = profiles[PRESETS] || [];
@@ -209,7 +239,7 @@
     const wrap = document.createElement("div"); wrap.className = "field-control";
     const input = document.createElement(definition.type === "select" ? "select" : "input");
     input.id = label.htmlFor;
-    if (definition.type === "select") definition.options.forEach(([key, title]) => { const option = document.createElement("option"); option.value = key; option.textContent = t(title); input.append(option); });
+    if (definition.type === "select") definition.options?.forEach(([key, title]) => { const option = document.createElement("option"); option.value = key; option.textContent = t(title); input.append(option); });
     else input.type = definition.type;
     if (definition.type === "range") { input.min = definition.min; input.max = definition.max; input.step = definition.step; const valueInput = document.createElement("input"); valueInput.type = "number"; valueInput.id = input.id + "-value"; valueInput.min = definition.min; valueInput.max = definition.max; valueInput.step = definition.step; valueInput.setAttribute("aria-label", language === "ru" ? t(definition.label) + " — значение" : definition.label + " value"); wrap.append(input, valueInput); fields.set(definition.key, { input, valueInput, definition, label }); }
     else { if (definition.maxLength) input.maxLength = definition.maxLength; wrap.append(input); fields.set(definition.key, { input, definition, label }); }
@@ -284,7 +314,7 @@
     for (const [key, field] of fields) {
       const value = settingValue(settings, key);
       if (field.definition.type === "checkbox") field.input.checked = value;
-      else if (field.input.value !== String(value)) field.input.value = value;
+      else if (key !== 'secondaryLanguage' && field.input.value !== String(value)) field.input.value = value;
       if (field.valueInput && document.activeElement !== field.valueInput) field.valueInput.value = String(value);
       if (field.palette) {
         field.input.removeAttribute("aria-invalid");
@@ -350,7 +380,9 @@
     if (field.definition.type === "text" && value.length > 120) { report("Subtitle Font Family must be 120 characters or fewer.", [], "warning"); return; }
     const candidate = api.normalize(withSetting(settings, key, value));
     if (settingValue(candidate, key) !== value) { report("", [t(field.definition.label), ": ", t("Value is outside the supported range.")], "warning"); return; }
+    if (key === 'secondaryLanguage' && settings.secondaryLanguage === value) return;
     settings = candidate;
+    if (key === 'secondaryLanguage') updateTrackPicker();
     display(); updateSecondaryControls(); report("Saving…");
     const current = ++operation;
     saveAppearance().then(() => { if (current === operation) report("Appearance saved"); }).catch(error => { if (current === operation) report("Could not save appearance", [": ", error.message || error], "error"); });
@@ -379,6 +411,9 @@
           if (!error.message?.includes("Receiving end does not exist")) throw error;
           // Tabs open before installation may not have the content scripts yet.
           const [scripts] = browser.runtime.getManifest().content_scripts;
+          for (const file of scripts.css || []) {
+            await browser.tabs.insertCSS(tabId, { file, allFrames: scripts.all_frames, matchAboutBlank: scripts.match_about_blank });
+          }
           for (const file of scripts.js) {
             try {
               await browser.tabs.executeScript(tabId, { file, allFrames: scripts.all_frames, matchAboutBlank: scripts.match_about_blank });
@@ -405,6 +440,13 @@
   });
   restorePosition.addEventListener("click", () => action({ action: "resetPosition" }, false));
   document.getElementById("player-controls").addEventListener("click", () => action({ action: "settings", open: true }, true));
+  document.getElementById("transcript")?.addEventListener("click", async () => {
+    if (profiles.transcriptPlacement === 'overlay' || !browser.sidebarAction) return action({ action: 'transcript' }, true);
+    try {
+      await browser.sidebarAction.toggle();
+      if (!embedded) window.close();
+    } catch (error) { report(error.message, [], 'error'); }
+  });
   async function persist(values, selected) {
     setEnabled(false);
     report('Saving…');
@@ -507,16 +549,31 @@
   setEnabled(false);
   if (!api || !browser.storage || !browser.storage.local) { report("Appearance controls are unavailable.", [], "error"); return; }
   const activeTab = browser.tabs ? currentTabs().catch(() => []) : Promise.resolve([]);
-  if (sourceTab || !toggleButton.closest("[hidden]")) activeTab.then(async ([tab]) => {
+  const hasPlayerTab = /^\d+$/.test(sourceTab || "") || !toggleButton.closest("[hidden]");
+  if (hasPlayerTab) activeTab.then(async ([tab]) => {
     if (tab?.id === undefined) return;
     const response = await browser.tabs.sendMessage(tab.id, { action: "subtitleState" });
     if (!toggleRequested) showSubtitleState(response);
   }).catch(() => {});
-  Promise.all([browser.storage.local.get([...profileKeys, LANGUAGE_KEY]), activeTab]).then(([result, tabs]) => {
+  Promise.all([browser.storage.local.get([...profileKeys, LANGUAGE_KEY, 'transcriptPlacement']), activeTab]).then(([result, tabs]) => {
     try { hostname = new URL(tabs[0] && tabs[0].url).hostname.toLowerCase().replace(/\.$/, ""); } catch (_) { hostname = ""; }
     language = result[LANGUAGE_KEY] === "ru" ? "ru" : "en";
     if (tabs[0]?.id !== undefined) document.querySelector(".options-link").href = "options.html?tab=" + tabs[0].id;
     profiles = { ...result };
     selectProfile(); showPresets(); initialized = true; setEnabled(true);
+    const tabId = tabs[0]?.id;
+    if (!hasPlayerTab || tabId === undefined) return;
+    async function refreshTracks() {
+      if (!document.hidden) {
+        const response = await browser.tabs.sendMessage(tabId, { action: 'subtitleTracks' }).catch(() => null);
+        const tracks = Array.isArray(response?.tracks) ? response.tracks : [];
+        if (JSON.stringify(subtitleTracks) !== JSON.stringify(tracks)) {
+          subtitleTracks = tracks;
+          updateTrackPicker();
+        }
+      }
+      setTimeout(refreshTracks, 750);
+    }
+    refreshTracks();
   }).catch(error => { report("Could not load saved appearance", [": ", error.message || error], "error"); });
 })();

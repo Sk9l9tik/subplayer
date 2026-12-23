@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function setup(lookup = async () => ({ definition: 'test' }), exportNote = async () => ({ exported: true }), settings = {}) {
+function setup(lookup = async () => ({ definition: 'test' }), exportNote = async () => ({ exported: true }), settings = {}, persisted) {
   let listener, onChanged;
   const browser = {
     runtime: { id: require('../extension/manifest.json').browser_specific_settings.gecko.id,
@@ -14,10 +14,18 @@ function setup(lookup = async () => ({ definition: 'test' }), exportNote = async
     commands: { onCommand: { addListener(fn) { browser.command = fn; } } },
     browserAction: { openPopup: async () => { browser.popupOpened = true; } }
   };
+  if (persisted) browser.storage.local = {
+    get: async () => structuredClone(persisted),
+    set: async values => Object.assign(persisted, structuredClone(values)),
+    remove: async key => { delete persisted[key]; }
+  };
   const SubplayerDictionary = { lookup: async () => null, status: async () => ({ name: 'dict', count: 2 }) };
   const SubplayerLookup = { settings: value => ({ ...value, openRouterModels: (value.openRouterModel || '').split(';').filter(Boolean) }), lookup, retranslate: lookup, retranslateStream: lookup, localResult: (_message, entry) => entry };
   const SubplayerAnki = { exportNote, status: async () => ({ available: true, version: 6 }) };
-  vm.runInNewContext(fs.readFileSync('extension/background.js', 'utf8'), { browser, TextEncoder, SubplayerDictionary, SubplayerLookup, SubplayerAnki });
+  browser.alarms = { onAlarm: { addListener(fn) { browser.alarm = fn; } }, get: async () => browser.scheduled,
+    create(name) { browser.scheduled = { name }; }, clear() { browser.scheduled = null; } };
+  const context = vm.createContext({ browser, localStorage: {}, TextEncoder, crypto: require('node:crypto').webcrypto, SubplayerDictionary, SubplayerLookup, SubplayerAnki });
+  for (const file of ['translation-cache', 'anki-queue', 'background']) vm.runInContext(fs.readFileSync(`extension/${file}.js`, 'utf8'), context);
   const send = (message, sender = { id: browser.runtime.id }) => listener(message, sender);
   send.changed = changes => onChanged(changes, 'local');
   send.anki = SubplayerAnki;
@@ -44,14 +52,35 @@ test('menu avoids Alt+M and position reset targets the active tab', async () => 
   browser.tabs = { query: async () => [{ id: 7 }], sendMessage: async (id, message) => sent.push([id, message.action]) };
   await browser.command('reset-position');
   assert.deepEqual(sent, [[7, 'resetPosition']]);
+  assert.equal(commands['toggle-transcript'].suggested_key.default, 'Alt+Shift+T');
+  await browser.command('toggle-transcript');
+  assert.deepEqual(sent, [[7, 'resetPosition'], [7, 'transcript']]);
+});
+
+test('the transcript shortcut invokes Firefox sidebar synchronously while the gesture is active', async () => {
+  const { browser } = setup();
+  const calls = [];
+  browser.sidebarAction = { toggle() { calls.push('sidebar'); } };
+  browser.tabs = { query: async () => { throw new Error('must not await tabs before opening the sidebar'); } };
+  const { commands } = require('../extension/manifest.json');
+  assert.equal(commands['toggle-transcript-alt'].suggested_key.default, 'Ctrl+Shift+7');
+  for (const command of ['toggle-transcript', 'toggle-transcript-alt']) {
+    const pending = browser.command(command);
+    assert.deepEqual(calls.splice(0), ['sidebar']);
+    await pending;
+  }
 });
 
 test('background bounds JS concurrency, rejects foreign senders and reports errors', async () => {
   const resolvers = [];
-  const send = setup(() => new Promise(resolve => resolvers.push(resolve)));
+  const started = Promise.withResolvers();
+  const send = setup(() => new Promise(resolve => {
+    resolvers.push(resolve);
+    if (resolvers.length === 4) started.resolve();
+  }));
   const requests = Array.from({ length: 4 }, () => send({ action: 'lookup', word: 'hello' }));
   assert.equal((await send({ action: 'lookup', word: 'hello' })).ok, false);
-  await new Promise(resolve => setImmediate(resolve));
+  await started.promise;
   resolvers.forEach(resolve => resolve({ definition: 'hi' }));
   await Promise.all(requests);
   const failing = setup(() => Promise.reject(new Error('dictionary unavailable')));
@@ -66,6 +95,58 @@ test('background forwards audio and screenshot exports to JS without native mess
   const request = { action: 'export', word: 'hello', videoAudio: 'A'.repeat(650 * 1024), picture: 'A'.repeat(700 * 1024) };
   assert.equal((await send(request)).ok, true);
   assert.deepEqual(forwarded, request);
+});
+
+test('offline queue freezes targets and media, replays once with current credentials, never retries rejected notes automatically', async () => {
+  let offline = true;
+  const attempts = [];
+  const storage = { enghelperSettings: { ankiKey: 'old-key', ankiDeck: 'Original', ankiFields: { Expression: 'Front' }, ankiCustomFields: ['My notes'] } };
+  const send = setup(undefined, async (message, entry, config) => {
+    if (offline) throw Object.assign(new Error('offline'), { offline: true, updateNoteId: 42 });
+    attempts.push({ message, entry, config });
+    if (message.word === 'bad') throw new Error('Wrong model');
+    return { exported: true };
+  });
+  send.browser.storage.local = { get: async () => structuredClone(storage), set: async values => Object.assign(storage, structuredClone(values)) };
+  send.dictionary.lookup = async () => ({ ipa: 'test' });
+  const job = { action: 'export', word: 'walk', picture: 'YQ==', updateNoteId: 'last', customFields: [{ field: 'My notes', value: 'Keep me' }] };
+  const [first, second] = await Promise.all([send(job), send({ action: 'export', word: 'bad' })]);
+  assert.equal(first.result.queued, true);
+  assert.equal(second.result.remaining, 2);
+  assert.ok(!JSON.stringify(storage.subplayerQueue).includes('old-key'));
+  assert.ok(send.browser.scheduled);
+  await send.browser.alarm(send.browser.scheduled);
+  assert.equal(storage.subplayerQueue.length, 2);
+  offline = false;
+  storage.enghelperSettings = { ankiKey: 'new-key', ankiDeck: 'Other' };
+  await send.browser.alarm(send.browser.scheduled);
+  await send.browser.alarm(send.browser.scheduled);
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[0].message.updateNoteId, 42);
+  assert.equal(attempts[0].message.picture, job.picture);
+  assert.equal(attempts[0].entry.ipa, 'test');
+  assert.equal(attempts[0].config.ankiKey, 'new-key');
+  assert.equal(attempts[0].config.ankiDeck, 'Original');
+  assert.equal(attempts[0].config.ankiFields.Expression, 'Front');
+  assert.deepEqual(attempts[0].config.ankiCustomFields, ['My notes']);
+  assert.deepEqual(attempts[0].message.customFields, job.customFields);
+  assert.equal(storage.subplayerQueue[0].warning, 'Wrong model');
+  assert.equal((await send({ action: 'retryQueue' })).result.warning, 'Wrong model');
+  assert.equal((await send({ action: 'removeQueued', id: second.result.id })).result.remaining, 0);
+  assert.equal(send.browser.scheduled, null);
+  assert.equal((await send({ action: 'export', word: 'bad' })).ok, false);
+  assert.equal(storage.subplayerQueue.length, 0);
+});
+
+test('check and undo Anki bypass dictionary lookup; invalid update IDs are refused', async () => {
+  const send = setup();
+  send.dictionary.lookup = () => assert.fail('unexpected lookup');
+  send.anki.findNotes = async word => [{ noteId: 42, word }];
+  send.anki.undo = async id => ({ id });
+  assert.equal((await send({ action: 'checkAnki', word: 'walk' })).result.notes[0].noteId, 42);
+  assert.equal((await send({ action: 'undoExport', id: 'undo' })).result.id, 'undo');
+  assert.equal((await send({ action: 'export', word: 'test', updateNoteId: -1 })).ok, false);
+  assert.equal((await send({ action: 'undoExport' })).ok, false);
 });
 
 test('prefetch warms only local contextual entries and refreshes on dictionary changes', async () => {
@@ -139,18 +220,42 @@ test('background caches contextual lookups and invalidates settings/import chang
   assert.equal(calls, 6);
 });
 
+test('translation TTL survives event-page reload, expires, skips private tabs and clears on disable', async () => {
+  let calls = 0;
+  const saved = { translationCacheMinutes: 1 };
+  const start = () => setup(async () => ({ translation: String(++calls) }), undefined, {}, saved);
+  const message = { action: 'lookup', word: 'hello', sentence: 'Private context.' };
+  await start()(message);
+  assert.ok(!JSON.stringify(saved.translationCache).includes(message.sentence));
+  assert.equal((await start()(message)).result.translation, '1');
+  saved.translationCache[0][1].time -= 61000;
+  const send = start();
+  assert.equal((await send(message)).result.translation, '2');
+  await send(message, { id: send.browser.runtime.id, tab: { incognito: true } });
+  assert.equal(calls, 3);
+  assert.equal((await send(message)).result.translation, '2');
+  await send.changed({ translationCacheMinutes: { newValue: 0 } });
+  assert.equal(saved.translationCache, undefined);
+  await send(message); await send(message);
+  assert.equal(calls, 5);
+  assert.equal(saved.translationCache, undefined);
+});
+
 test('background does not repopulate cache with results pending across dictionary changes', async () => {
-  let calls = 0, finish;
-  const send = setup(() => { calls++; return new Promise(resolve => { finish = resolve; }); });
+  const started = Promise.withResolvers(), pending = Promise.withResolvers();
+  let calls = 0;
+  const send = setup(async () => {
+    if (++calls > 1) return { definition: 'new' };
+    started.resolve();
+    return pending.promise;
+  });
   const message = { action: 'lookup', word: 'hello' };
   const first = send(message);
-  await new Promise(resolve => setImmediate(resolve));
+  await started.promise;
   send.changed({ dictionaryRevision: {} });
-  finish({ definition: 'old' }); await first;
-  const second = send(message);
-  await new Promise(resolve => setImmediate(resolve));
+  pending.resolve({ definition: 'old' }); await first;
+  assert.equal((await send(message)).result.definition, 'new');
   assert.equal(calls, 2);
-  finish({ definition: 'new' }); await second;
 });
 
 test('explicit retranslation bypasses normal lookup cache and validates bounded history', async () => {

@@ -1,6 +1,6 @@
 'use strict';
 
-globalThis.SubplayerDictionaryCard = function({ MAX_TEXT, states, activate, audioClip, closeDialog, button, mountDialog, send, layoutDialog, requestRetranslate, liveTranslation, openPanel, captureFrame, screenshot, sourceContext, sectionTitle }) {
+globalThis.SubplayerDictionaryCard = function({ MAX_TEXT, session, states, activate, audioClip, closeDialog, button, mountDialog, send, layoutDialog, requestRetranslate, liveTranslation, bindMining, sectionTitle }) {
   function renderComponents(container, title, parts) {
     const caption = document.createElement('div'); caption.className = 'components-title'; caption.textContent = title;
     const list = document.createElement('div'); list.className = 'components-list';
@@ -13,36 +13,50 @@ globalThis.SubplayerDictionaryCard = function({ MAX_TEXT, states, activate, audi
     container.replaceChildren(caption, list);
   }
 
-  function showWord(state, word, sentence, phrase, anchor, highlight = word, selectedWords = [], phrasal = false) {
+  async function showWord(state, word, sentence, phrase, anchor, highlight = word, selectedWords = [], phrasal = false, expressionType = '') {
     if (!word || Array.from(states).some(other => other.dialog?.classList.contains('panel'))) return;
     state.caption.querySelectorAll('.selected').forEach(node => node.classList.remove('selected'));
+    state.transcript.clearSelection();
     selectedWords.forEach(node => node.classList.add('selected'));
     activate(state);
     if (!state.dialog) state.resumeAfterDialog = !state.video.paused;
-    if (state.audioClip) state.audioClip.dispose();
-    state.audioClip = audioClip(state, highlight, sentence, Number(selectedWords[0]?.dataset.offset ?? -1));
+    state.audioClip?.dispose(); state.audioClip = null;
     state.video.pause();
+    const cue = anchor?.closest('.transcript-row')?.cue;
+    if (cue) state.transcript.seek(cue);
+    const time = state.video.currentTime;
     states.forEach(other => { if (other !== state) closeDialog(other); });
     const generation = ++state.lookupGeneration;
-    const tidy = text => text.replace(/[ \t]*\r?\n\s*/g, (gap, index) =>
-      /[.!?…]$/.test(text.slice(0, index)) || /^[-–—]/.test(text.slice(index + gap.length)) ? '\n' : ' ');
-    let offset = tidy(sentence.slice(0, Number(selectedWords[0]?.dataset.offset || 0))).length;
-    highlight = tidy(highlight);
-    let contextSentence = tidy(String(sentence));
-    if (contextSentence.length > 240 && state.audioClip.sentence) {
-      const bounded = tidy(state.audioClip.sentence);
-      const start = contextSentence.indexOf(bounded);
-      offset = Math.max(0, offset - Math.max(0, start));
-      contextSentence = bounded;
-    }
-    const context = Object.freeze({ word: String(word).slice(0, MAX_TEXT), sentence: contextSentence.slice(0, MAX_TEXT), highlight, phrase: !!phrase, time: state.video.currentTime });
     const menu = document.createElement('section'); menu.className = 'menu'; menu.setAttribute('aria-label', 'Dictionary');
-    const title = document.createElement('h2'); title.textContent = 'Dictionary';
+    const title = document.createElement('h2'); title.textContent = expressionType ? 'Dictionary · ' + expressionType : 'Dictionary';
     const hero = document.createElement('div'); hero.className = 'hero';
-    const term = document.createElement('span'); term.className = 'term'; term.textContent = context.word;
+    const term = document.createElement('span'); term.className = 'term'; term.textContent = String(word).slice(0, MAX_TEXT);
     const anki = button('+ Anki'), close = button('×'); anki.classList.add('anki'); close.classList.add('close'); close.setAttribute('aria-label', 'Close');
     anki.title = 'Open export form · Quick export: Ctrl+Shift+Enter';
     hero.append(term, anki, close);
+    const active = () => !state.disposed && state.dialog === menu && state.lookupGeneration === generation;
+    const message = document.createElement('div'); message.className = 'message'; message.setAttribute('role', 'status');
+    menu.append(title, hero, message);
+    state.dialogReturn = anchor || state.shadow.activeElement || document.activeElement;
+    mountDialog(state, menu);
+    close.addEventListener('click', () => closeDialog(state));
+    // Finish any pending timed-text load before lookup, analysis and export share the same clip.
+    let openWhenReady = false;
+    if (!state.imported) {
+      anki.hidden = session.ankiMode === 'none';
+      message.textContent = 'Loading subtitles…';
+      const queueOpen = () => { openWhenReady = true; anki.disabled = true; anki.textContent = message.textContent; };
+      anki.addEventListener('click', queueOpen);
+      await state.captionSource.whenCuesReady();
+      if (!active()) return;
+      anki.removeEventListener('click', queueOpen);
+      anki.disabled = false; anki.textContent = '+ Anki';
+    }
+    state.audioClip = audioClip(state, highlight, sentence, Number(selectedWords[0]?.dataset.offset ?? -1));
+    const offset = state.audioClip.highlightOffset;
+    highlight = highlight.replace(/\s+/g, ' ').trim();
+    const context = Object.freeze({ word: term.textContent, sentence: state.audioClip.sentence.slice(0, MAX_TEXT), highlight, phrase: !!phrase, time });
+    message.textContent = 'Looking up…';
     const badges = document.createElement('div'); badges.className = 'badges';
     const definition = document.createElement('div'); definition.className = 'definition';
     const example = document.createElement('div'); example.className = 'example';
@@ -57,17 +71,86 @@ globalThis.SubplayerDictionaryCard = function({ MAX_TEXT, states, activate, audi
     } else contextLine.textContent = context.sentence;
     const sentenceTranslation = document.createElement('div'); sentenceTranslation.className = 'sentence-translation';
     const retry = button('↻'); retry.title = 'Translate again'; retry.setAttribute('aria-label', retry.title); retry.disabled = true;
-    const translationRow = document.createElement('div'); translationRow.className = 'sentence-translation-row'; translationRow.append(sentenceTranslation, retry);
-    const message = document.createElement('div'); message.className = 'message'; message.setAttribute('role', 'status'); message.textContent = 'Looking up…';
+    const back = button('↶'); back.title = 'Previous translation'; back.setAttribute('aria-label', back.title); back.hidden = back.disabled = true;
+    const translationRow = document.createElement('div'); translationRow.className = 'sentence-translation-row'; translationRow.append(sentenceTranslation, retry, back);
     const translationTitle = sectionTitle('Translations');
-    menu.append(title, hero, badges, definition, example, synonyms, components, translationTitle, translation, sectionTitle('Context'), contextLine, translationRow, message);
-    state.dialogReturn = anchor || state.shadow.activeElement || document.activeElement;
-    mountDialog(state, menu);
-    close.addEventListener('click', () => closeDialog(state));
-    const preview = send({ action: 'lookupPreview', word: context.word, sentence: context.sentence });
-    let lookup = send({ action: 'lookup', word: context.word, sentence: context.sentence, ...(highlight !== context.word ? { surface: highlight } : {}) });
-    let lookupComplete = false;
+    const data = { word: context.word, sentence: context.sentence, ...(highlight !== context.word ? { surface: highlight } : {}) };
+    const contextTitle = sectionTitle('Context');
+    menu.append(badges, definition, example, synonyms, components, translationTitle, translation, contextTitle, contextLine, translationRow);
+    if (session.showAnalysis && context.sentence.trim()) {
+      const actions = document.createElement('div'); actions.className = 'analysis-actions';
+      const output = document.createElement('div'); output.className = 'analysis-output'; output.setAttribute('aria-live', 'polite');
+      menu.append(actions, output);
+      let expanded;
+      for (const [label, action, field] of [['Explain meaning', 'explainContext', 'explanation'], ['Grammar', 'explainGrammar', 'grammar']]) {
+        const control = button(label); control.setAttribute('aria-expanded', 'false'); actions.append(control);
+        let answer;
+        control.addEventListener('click', async () => {
+          expanded?.setAttribute('aria-expanded', 'false');
+          expanded = expanded === control ? null : control;
+          output.replaceChildren();
+          if (!expanded) { layoutDialog(state, menu); return; }
+          control.setAttribute('aria-expanded', 'true');
+          if (!answer) {
+            output.textContent = 'Analyzing…'; layoutDialog(state, menu);
+            answer = send({ ...data, action }).catch(error => ({ error: error.message }));
+          }
+          const response = await answer;
+          if (!active() || expanded !== control) return;
+          output.replaceChildren();
+          if (!response?.ok || !response.result?.[field]) {
+            answer = null;
+            output.textContent = String(response?.error || 'Analysis unavailable').slice(0, MAX_TEXT);
+          } else {
+            for (const line of String(response.result[field]).slice(0, MAX_TEXT).split(/\n+/)) {
+              if (!line.trim()) continue;
+              const paragraph = document.createElement('p'); paragraph.textContent = line.trim(); output.append(paragraph);
+            }
+          }
+          layoutDialog(state, menu);
+        });
+      }
+    }
+    menu.append(message);
+    layoutDialog(state, menu);
+    const preview = send({ action: 'lookupPreview', ...data });
+    let lookup = send({ action: 'lookup', ...data });
+    let lookupComplete = false, selected = '';
     const previousTranslations = [];
+    function withSelection(result) {
+      return selected ? { ...result, translation: selected } : result;
+    }
+    function showTranslations(result) {
+      const senses = Array.isArray(result.senses) ? result.senses : [];
+      const rows = senses.filter(sense => Array.isArray(sense?.translations) && sense.translations.some(Boolean)).slice(0, 3);
+      const other = Array.isArray(result.translations) ? result.translations : [];
+      const known = new Set(rows.flatMap(row => row.translations));
+      const extra = [...new Set([result.translation, ...other, selected].filter(value => value && !known.has(value)))];
+      if (extra.length) rows.unshift({ translations: extra });
+      let previousPos = result.pos;
+      translation.replaceChildren();
+      for (const sense of rows) {
+        const row = document.createElement('div'); row.className = 'sense';
+        const text = document.createElement('span'); text.className = 'sense-translation';
+        for (const value of sense.translations.filter(Boolean)) {
+          if (text.childNodes.length) text.append(senses.length ? ', ' : '\n');
+          const choice = document.createElement('button'); choice.type = 'button'; choice.className = 'translation-choice';
+          choice.textContent = String(value).slice(0, MAX_TEXT); choice.title = 'Use this translation in Anki';
+          choice.setAttribute('aria-pressed', String(value === (selected || result.translation)));
+          choice.addEventListener('click', () => {
+            selected = choice.textContent;
+            menu.lookupResult = Object.freeze(withSelection(menu.lookupResult));
+            for (const item of translation.querySelectorAll('button')) item.setAttribute('aria-pressed', String(item === choice));
+          });
+          text.append(choice);
+        }
+        row.append(text);
+        if (sense.pos && sense.pos !== previousPos) {
+          const pos = document.createElement('span'); pos.className = 'sense-pos'; pos.textContent = ' ' + String(sense.pos).slice(0, MAX_TEXT); row.append(pos);
+        }
+        previousPos = sense.pos || previousPos; translation.append(row);
+      }
+    }
     let analysisRequest;
     function requestAnalysis(result) {
       if (!phrasal || !result.phraseModelReady || !['all', 'phrases'].includes(result.componentMode)) return;
@@ -104,7 +187,8 @@ globalThis.SubplayerDictionaryCard = function({ MAX_TEXT, states, activate, audi
       layoutDialog(state, menu);
     }
     function showSentence(result) {
-      sentenceTranslation.textContent = tidy(String(result.sentenceTranslation || '').slice(0, MAX_TEXT));
+      sentenceTranslation.textContent = String(result.sentenceTranslation || '').slice(0, MAX_TEXT).trim();
+      if (cue && sentenceTranslation.textContent) state.transcript.setTranslation(cue, sentenceTranslation.textContent);
       const aligned = String(result.alignedSentence || result.translation || '').slice(0, MAX_TEXT);
       const escaped = aligned.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const match = aligned && new RegExp('(^|[^\\p{L}\\p{N}])(' + escaped + ')(?=$|[^\\p{L}\\p{N}])', 'iu').exec(sentenceTranslation.textContent);
@@ -114,18 +198,26 @@ globalThis.SubplayerDictionaryCard = function({ MAX_TEXT, states, activate, audi
         sentenceTranslation.replaceChildren(document.createTextNode(text.slice(0, at)), mark, document.createTextNode(text.slice(at + match[2].length)));
       }
     }
+    back.addEventListener('click', () => {
+      if (back.disabled || !previousTranslations.length) return;
+      menu.lookupResult = Object.freeze({ ...menu.lookupResult, ...previousTranslations.pop() });
+      lookup = Promise.resolve({ ok: true, result: menu.lookupResult });
+      showSentence(menu.lookupResult); message.textContent = '';
+      back.hidden = back.disabled = !previousTranslations.length;
+      layoutDialog(state, menu);
+    });
     retry.addEventListener('click', () => {
       if (retry.disabled) return;
-      if (sentenceTranslation.textContent) previousTranslations.push(sentenceTranslation.textContent);
-      if (previousTranslations.length > 3) previousTranslations.shift();
-      retry.disabled = true;
+      const current = { sentenceTranslation: menu.lookupResult?.sentenceTranslation || '', alignedSentence: menu.lookupResult?.alignedSentence || '' };
+      const history = [...previousTranslations, current].map(item => item.sentenceTranslation).filter(Boolean).slice(-3);
+      retry.disabled = back.disabled = true;
       let streamSeconds = 0;
       message.textContent = 'Translating…';
       const timer = setInterval(() => {
         streamSeconds++;
         if (!sentenceTranslation.textContent) message.textContent = `Translating… ${streamSeconds} s`;
       }, 1000);
-      const payload = { action: 'retranslate', word: context.word, sentence: context.sentence, previousTranslations: [...previousTranslations] };
+      const payload = { action: 'retranslate', ...data, previousTranslations: history };
       lookup = requestRetranslate(payload, partial => {
         if (state.disposed || state.dialog !== menu || state.lookupGeneration !== generation) return;
         const live = liveTranslation(partial && partial.content);
@@ -141,12 +233,22 @@ globalThis.SubplayerDictionaryCard = function({ MAX_TEXT, states, activate, audi
       });
       lookup.then(response => {
         if (state.disposed || state.dialog !== menu || state.lookupGeneration !== generation) return;
-        if (response?.ok && response.result) { showSentence(response.result); message.textContent = ''; }
-        else message.textContent = response?.error || 'Retranslation failed';
-        layoutDialog(state, menu);
+        if (response?.ok && response.result) {
+          if (current.sentenceTranslation && current.sentenceTranslation !== response.result.sentenceTranslation) {
+            previousTranslations.push(current);
+            if (previousTranslations.length > 3) previousTranslations.shift();
+          }
+          showSentence(response.result); message.textContent = '';
+        } else {
+          showSentence(current); message.textContent = response?.error || 'Retranslation failed';
+        }
       }).catch(error => {
-        if (!state.disposed && state.dialog === menu) message.textContent = String(error.message || error).slice(0, MAX_TEXT);
-      }).finally(() => { clearInterval(timer); retry.disabled = false; });
+        if (active()) { showSentence(current); message.textContent = String(error.message || error).slice(0, MAX_TEXT); }
+      }).finally(() => {
+        clearInterval(timer); retry.disabled = false;
+        back.hidden = back.disabled = !previousTranslations.length;
+        if (active()) layoutDialog(state, menu);
+      });
     });
     preview.then(response => {
       if (lookupComplete || state.disposed || state.dialog !== menu || state.lookupGeneration !== generation || !response?.ok || !response.result) return;
@@ -155,44 +257,20 @@ globalThis.SubplayerDictionaryCard = function({ MAX_TEXT, states, activate, audi
       menu.lookupResult = Object.freeze({ ...local });
       definition.textContent = String(local.definition || '').slice(0, MAX_TEXT);
       example.textContent = String(local.example || '').slice(0, MAX_TEXT);
-      const localTranslations = [local.translation, ...(Array.isArray(local.senses) ? local.senses.flatMap(sense => sense.translations || []) : [])].filter(Boolean);
-      translation.textContent = [...new Set(localTranslations.map(value => String(value).slice(0, MAX_TEXT)))].join('\n');
+      showTranslations(local);
       layoutDialog(state, menu);
     }).catch(() => { });
-    let exporting = false;
-    menu.addEventListener('keydown', async event => {
-      if (event.key !== 'Enter' || !event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return;
-      event.preventDefault();
-      if (event.repeat || exporting || anki.disabled) return;
-      exporting = true; anki.disabled = true; message.textContent = 'Exporting…';
-      try {
-        const response = await lookup;
-        if (state.disposed || state.dialog !== menu) return;
-        const result = response?.ok && response.result || menu.lookupResult || {};
-        const data = { action: 'export', word: context.word, sentence: state.audioClip.sentence || context.sentence,
-          translation: result.translation || '', definition: result.definition || '', sentenceTranslation: result.sentenceTranslation || '',
-          ...sourceContext(context.time), tags: [] };
-        const picture = screenshot(captureFrame(state), data.sentence, context.highlight);
-        if (picture) data.picture = picture;
-        const exported = await send(data);
-        if (state.dialog === menu) message.textContent = exported?.ok ? 'Exported' : exported?.error || 'Export failed';
-      } catch (error) { if (state.dialog === menu) message.textContent = String(error.message || error).slice(0, MAX_TEXT); }
-      finally { exporting = false; anki.disabled = false; }
+    bindMining({ state, menu, context, anki, message,
+      getLookup: () => lookup.then(response => response?.ok && response.result
+        ? { ...response, result: withSelection(response.result) } : response)
     });
-    anki.addEventListener('click', async () => {
-      anki.disabled = true; anki.textContent = 'Loading subtitles…';
-      if (!state.imported) await state.captionSource.whenCuesReady();
-      if (state.disposed || state.dialog !== menu) return;
-      state.audioClip.dispose();
-      state.audioClip = audioClip(state, highlight, sentence, Number(selectedWords[0]?.dataset.offset ?? -1));
-      openPanel(state, context, menu.lookupResult || {}, lookup);
-    });
+    if (openWhenReady) anki.click();
     lookup.then(response => {
       lookupComplete = true;
       if (state.disposed || state.dialog !== menu || state.lookupGeneration !== generation) return;
       const result = response && response.ok && response.result && typeof response.result === 'object' ? response.result : null;
       if (!result) { message.textContent = response && response.error || 'Lookup failed; use + Anki to edit manually'; layoutDialog(state, menu); return; }
-      menu.lookupResult = Object.freeze({ ...result }); badges.replaceChildren();
+      menu.lookupResult = Object.freeze({ ...withSelection(result) }); badges.replaceChildren();
       definition.replaceChildren(); example.replaceChildren(); synonyms.replaceChildren(); components.replaceChildren(); translation.replaceChildren();
       for (const [kind, value] of [['level', result.level], ['ipa', result.ipa], ['pos', result.pos], ['inflection', result.inflection], ...(Array.isArray(result.labels) ? result.labels.map(label => ['label', label]) : [])]) {
         if (!value) continue;
@@ -224,32 +302,7 @@ globalThis.SubplayerDictionaryCard = function({ MAX_TEXT, states, activate, audi
         const parts = result.components.filter(part => part && part.part && part.meaning);
         if (parts.length) renderComponents(components, 'Components', parts);
       }
-      const senses = Array.isArray(result.senses) ? result.senses.filter(sense => sense && typeof sense === 'object') : [];
-      if (senses.length) {
-        const hasTranslations = sense => Array.isArray(sense.translations) && sense.translations.some(Boolean);
-        const ordered = senses.filter(hasTranslations).slice(0, 3);
-        const primary = String(result.translation || '').slice(0, MAX_TEXT);
-        if (primary && !ordered.some(sense => hasTranslations(sense) && sense.translations.includes(primary))) {
-          const row = document.createElement('div'); row.className = 'sense';
-          const text = document.createElement('span'); text.className = 'sense-translation'; text.textContent = primary;
-          row.append(text); translation.append(row);
-        }
-        let previousPos = result.pos;
-        for (const sense of ordered) {
-          const row = document.createElement('div'); row.className = 'sense';
-          const text = document.createElement('span'); text.className = 'sense-translation';
-          text.textContent = sense.translations.filter(Boolean).map(value => String(value).slice(0, MAX_TEXT)).join(', ');
-          row.append(text);
-          if (sense.pos && sense.pos !== previousPos) {
-            const pos = document.createElement('span'); pos.className = 'sense-pos'; pos.textContent = ' ' + String(sense.pos).slice(0, MAX_TEXT); row.append(pos);
-          }
-          previousPos = sense.pos; translation.append(row);
-        }
-      } else {
-        const translations = Array.isArray(result.translations) ? result.translations.filter(Boolean) : [];
-        const availableTranslations = [...new Set([result.translation, ...translations].filter(Boolean).map(value => String(value).slice(0, MAX_TEXT)))];
-        translation.textContent = availableTranslations.join('\n');
-      }
+      showTranslations(result);
       showSentence(result);
       message.textContent = result.warning ? 'Warning: ' + String(result.warning).slice(0, MAX_TEXT) : '';
       layoutDialog(state, menu);

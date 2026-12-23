@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Subplayer · EngHelper",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Clickable video subtitles and contextual EngHelper lookup with Anki export.",
   "browser_specific_settings": {
     "gecko": {
@@ -12,19 +12,21 @@
       }
     }
   },
-  "permissions": ["activeTab", "storage", "unlimitedStorage", "https://openrouter.ai/*", "https://tokenharbor.ai/*", "https://translate.yandex.net/*", "https://download.freedict.org/*", "https://kaikki.org/*", "https://raw.githubusercontent.com/*", "https://upload.wikimedia.org/*", "http://127.0.0.1:8765/*"],
-  "background": { "scripts": ["freedict.js", "enghelper.js", "dictionary.js", "lookup.js", "anki.js", "background.js"], "persistent": false },
+  "permissions": ["activeTab", "alarms", "storage", "unlimitedStorage", "https://openrouter.ai/*", "https://tokenharbor.ai/*", "https://translate.yandex.net/*", "https://download.freedict.org/*", "https://kaikki.org/*", "https://raw.githubusercontent.com/*", "https://upload.wikimedia.org/*", "http://127.0.0.1:8765/*"],
+  "background": { "scripts": ["freedict.js", "enghelper.js", "dictionary.js", "lookup.js", "anki.js", "anki-queue.js", "translation-cache.js", "background.js"], "persistent": false },
   "content_security_policy": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
   "options_ui": { "page": "options.html", "open_in_tab": true },
   "browser_action": { "default_title": "Subplayer settings", "default_popup": "popup.html" },
+  "sidebar_action": { "default_title": "Subplayer", "default_panel": "sidebar.html", "open_at_install": false },
   "content_scripts": [{
     "matches": ["http://*/*", "https://*/*", "file:///*"],
+    "css": ["shared.css"],
     "js": [
-      "subtitles.js", "captions.js", "appearance.js",
+      "subtitles.js", "captions.js", "appearance.js", "preferences.js",
       "services/translation.js", "services/vocabulary.js",
       "player/controller.js", "player/positioning.js", "player/interactions.js",
       "subtitles/renderer.js", "subtitles/selection.js", "subtitles/sentence.js",
-      "ui/styles.js", "ui/dialog.js", "ui/audio-editor.js", "ui/anki-dialog.js", "ui/dictionary-card.js",
+      "ui/styles.js", "ui/dialog.js", "ui/audio-processing.js", "ui/audio-editor.js", "ui/anki-dialog.js", "ui/mining.js", "ui/dictionary-card.js", "ui/transcript.js",
       "content.js"
     ],
     "all_frames": true,
@@ -40,6 +42,14 @@
     "toggle-subtitles": {
       "suggested_key": { "default": "Alt+Shift+S" },
       "description": "Toggle Subplayer subtitles"
+    },
+    "toggle-transcript": {
+      "suggested_key": { "default": "Alt+Shift+T" },
+      "description": "Toggle subtitle transcript"
+    },
+    "toggle-transcript-alt": {
+      "suggested_key": { "default": "Ctrl+Shift+7" },
+      "description": "Toggle subtitle transcript (alternate)"
     }
   }
 }

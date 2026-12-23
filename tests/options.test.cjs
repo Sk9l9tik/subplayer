@@ -19,6 +19,11 @@ async function launch() {
     window.messages = [];
     window.dictionary = { name: 'Starter', count: 2 };
     window.browser = {
+      commands: {
+        getAll: async () => [{ name: 'toggle-transcript', shortcut: sessionStorage.getItem('transcriptShortcut') ?? 'Alt+Shift+T' }],
+        update: async ({ name, shortcut }) => { if (name === 'toggle-transcript') sessionStorage.setItem('transcriptShortcut', shortcut); },
+        reset: async name => { if (name === 'toggle-transcript') sessionStorage.removeItem('transcriptShortcut'); }
+      },
       storage: { local: {
         get: async keys => Object.fromEntries((Array.isArray(keys) ? keys : [keys]).map(key => [key, structuredClone(window.saved[key])])),
         set: async values => { Object.assign(window.saved, structuredClone(values)); sessionStorage.setItem('saved', JSON.stringify(window.saved)); }
@@ -62,6 +67,29 @@ test('popup and settings link to the local guide with switchable English and Rus
   } finally { await browser.close(); }
 });
 
+test('framing sample previews the selected crop and dictionary analysis is opt-in', async () => {
+  const { browser, page } = await launch();
+  try {
+    const preview = page.getByRole('img', { name: 'Sample screenshot' });
+    const mode = page.getByLabel('Screenshot framing');
+    const toggle = page.locator('#show-analysis');
+    assert.equal(await toggle.isChecked(), false);
+    const crop = await preview.boundingBox();
+    assert.ok(crop.x > (await mode.boundingBox()).x);
+    await mode.selectOption('full');
+    assert.ok((await preview.boundingBox()).height > crop.height);
+    await toggle.check();
+    await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+    await page.waitForFunction(() => saved.enghelperSettings.showAnalysis === true);
+    await page.reload();
+    await page.locator('#settings-fields:enabled').waitFor();
+    assert.equal(await toggle.isChecked(), true);
+    await toggle.uncheck();
+    await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+    await page.waitForFunction(() => !saved.enghelperSettings.showAnalysis);
+  } finally { await browser.close(); }
+});
+
 test('options load and save local settings without inventing an OpenRouter model', async () => {
   const { browser, page } = await launch();
   try {
@@ -94,6 +122,39 @@ test('options load and save local settings without inventing an OpenRouter model
     assert.deepEqual(await page.evaluate(() => window.saved.enghelperSettings), {
       componentMode: 'phrases', wordProvider: 'model', translationUrl: 'https://openrouter.ai/api/v1/chat/completions', openRouterKey: 'old-key', openRouterModel: 'provider/model-choice', ankiDeck: 'Mining', ankiModel: 'Basic', ankiKey: 'anki-secret'
     });
+  } finally { await browser.close(); }
+});
+
+test('settings add, persist and remove custom Anki field names without changing built-in mappings', async () => {
+  const { browser, page } = await launch();
+  try {
+    await page.getByText('Field mapping', { exact: true }).click();
+    const add = page.getByRole('button', { name: 'Add custom field', exact: true });
+    const save = page.getByRole('button', { name: 'Save settings', exact: true });
+    await page.getByLabel('Expression', { exact: true }).fill('Front');
+    await add.click();
+    const names = page.getByLabel('Anki field name', { exact: true });
+    await names.first().fill('  My notes  ');
+    await add.click();
+    await names.last().fill('Front');
+    await save.click();
+    await page.getByRole('alert').filter({ hasText: 'Each custom Anki field needs a unique name' }).waitFor();
+    assert.equal(await page.evaluate(() => saved.enghelperSettings.ankiCustomFields), undefined);
+    await names.last().fill('Определение');
+    await save.click();
+    await page.getByRole('status').filter({ hasText: 'Settings saved.' }).waitFor();
+    assert.deepEqual(await page.evaluate(() => saved.enghelperSettings.ankiCustomFields), ['My notes', 'Определение']);
+    await page.reload();
+    await page.getByText('Field mapping', { exact: true }).click();
+    assert.equal(await names.first().inputValue(), 'My notes');
+    assert.equal(await names.last().inputValue(), 'Определение');
+    const remove = page.getByRole('button', { name: 'Remove custom field', exact: true });
+    await remove.first().click();
+    await remove.first().click();
+    await save.click();
+    await page.getByRole('status').filter({ hasText: 'Settings saved.' }).waitFor();
+    assert.deepEqual(await page.evaluate(() => saved.enghelperSettings.ankiFields), { Expression: 'Front' });
+    assert.equal(await page.evaluate(() => saved.enghelperSettings.ankiCustomFields), undefined);
   } finally { await browser.close(); }
 });
 
@@ -247,6 +308,53 @@ test('dictionary import and clear use the local dictionary API and report status
   } finally { await browser.close(); }
 });
 
+test('audio pads, cache minutes and shortcut edits persist and reject conflicts', async () => {
+  const { browser, page } = await launch();
+  try {
+    for (const [id, initial, next] of [['audio-before', '150', '0'], ['audio-after', '250', '450'], ['cache-minutes', '5', '60']]) {
+      const input = page.locator('#' + id);
+      assert.equal(await input.inputValue(), initial);
+      await input.fill(next); await input.blur();
+    }
+    const edit = async (name, key) => {
+      const button = page.getByRole('button', { name, exact: true });
+      await button.click(); await button.press(key);
+    };
+    await edit('Player controls', 'Alt+Shift+T');
+    assert.equal(await page.locator('#status').textContent(), 'Shortcut already in use.');
+    await edit('Player controls', 'Control+Shift+K');
+    await edit('Subtitle transcript', 'Alt+Shift+Y');
+    await page.reload();
+    assert.deepEqual(await page.evaluate(() => [saved.audioBeforeMs, saved.audioAfterMs, saved.translationCacheMinutes]), [0, 450, 60]);
+    assert.equal(await page.locator('kbd[data-action=controls]').textContent(), 'Ctrl+Shift+K');
+    assert.equal(await page.locator('kbd[data-command=toggle-transcript]').textContent(), 'Alt+Shift+Y');
+    await edit('Player controls', 'Backspace');
+    assert.equal(await page.locator('kbd[data-action=controls]').textContent(), '—');
+    await page.locator('li:has(kbd[data-action=controls]) button').last().click();
+    assert.equal(await page.locator('kbd[data-action=controls]').textContent(), 'Alt+Shift+O');
+  } finally { await browser.close(); }
+});
+
+test('transcript placement defaults to side, saves immediately and shows the configured Firefox shortcut', async () => {
+  const { browser, page } = await launch();
+  try {
+    const placement = page.getByLabel('Transcript placement', { exact: true });
+    assert.equal(await placement.inputValue(), 'side');
+    await placement.selectOption('overlay');
+    assert.equal(await page.evaluate(() => saved.transcriptPlacement), 'overlay');
+    await page.evaluate(() => sessionStorage.setItem('transcriptShortcut', 'Ctrl+Shift+Y'));
+    await page.reload();
+    assert.equal(await placement.inputValue(), 'overlay');
+    assert.equal(await page.locator('[data-command="toggle-transcript"]').textContent(), 'Ctrl+Shift+Y');
+    await page.locator('#settings-language').selectOption('ru');
+    const localized = page.getByLabel('Расположение панели субтитров', { exact: true });
+    assert.deepEqual(await localized.locator('option').allTextContents(), ['Сбоку', 'Поверх видео']);
+    assert.match(await page.locator('#transcript-placement + .help').textContent(), /перетащите её границу/);
+    await localized.selectOption('side');
+    assert.equal(await page.evaluate(() => saved.transcriptPlacement), 'side');
+  } finally { await browser.close(); }
+});
+
 test('language selection localizes every settings section and restores English without losing edits', async () => {
   const { browser, page } = await launch();
   try {
@@ -265,7 +373,7 @@ test('language selection localizes every settings section and restores English w
     assert.equal(await page.getByLabel('Колода').inputValue(), 'Unsaved deck');
     assert.equal(await page.getByLabel('Идентификаторы моделей').inputValue(), 'temporary/model');
     await page.getByRole('button', { name: 'Проверить сервисы', exact: true }).click();
-    await page.getByRole('status').filter({ hasText: 'AnkiConnect: доступен; словарь: 2 записи; перевод: настроен.' }).waitFor();
+    await page.getByRole('status').filter({ hasText: 'Все сервисы работают.' }).waitFor();
     await page.locator('#dictionary-file').setInputFiles({ name: 'words.tsv', mimeType: 'text/tab-separated-values', buffer: Buffer.from('word\tdefinition\nhello\tgreeting\n') });
     await page.getByRole('button', { name: 'Импортировать словарь', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'Импортировано 3 записи из words.tsv.' }).waitFor();
@@ -273,7 +381,7 @@ test('language selection localizes every settings section and restores English w
 
     await page.getByLabel('Язык расширения').selectOption('en');
     await page.getByRole('heading', { name: 'Dictionaries', exact: true }).waitFor();
-    assert.deepEqual(await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link').allTextContents(), ['⚙General', '◐Appearance', '▤Dictionaries', '▣Anki', '⇄Services']);
+    assert.deepEqual(await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link').allTextContents(), ['General', 'Shortcuts', 'Appearance', 'Dictionaries', 'Anki', 'Services']);
     assert.equal(await page.getByLabel('Deck').inputValue(), 'Unsaved deck');
     assert.equal(await page.getByLabel('Model IDs').inputValue(), 'temporary/model');
     assert.equal(page.url(), url);
@@ -284,15 +392,16 @@ test('connection check reports each service and surfaces Anki warnings', async (
   const { browser, page } = await launch();
   try {
     await page.getByRole('button', { name: 'Check services', exact: true }).click();
-    await page.getByRole('status').filter({ hasText: 'AnkiConnect: available; dictionary: 2 entries; translation: configured.' }).waitFor();
+    await page.getByRole('status').filter({ hasText: 'All services OK.' }).waitFor();
+    assert.equal(await page.locator('#status').textContent(), 'All services OK.');
     assert.deepEqual(await page.evaluate(() => window.messages), [{ action: 'status', checkTranslation: true, translationSettings: { translationUrl: 'https://openrouter.ai/api/v1/chat/completions', openRouterKey: 'old-key', openRouterModel: '' } }]);
     await page.evaluate(() => { window.browser.runtime.sendMessage = async message => {
       window.messages.push(message);
       return { ok: true, result: { lookup: true, export: false, dictionariesAvailable: false, translationConfigured: false, dictionary: { name: '', count: 0 }, warning: 'AnkiConnect: connection refused' } };
     }; });
     await page.getByRole('button', { name: 'Check services', exact: true }).click();
-    await page.getByRole('status').filter({ hasText: 'AnkiConnect: unavailable; dictionary: 0 entries; translation: not configured. Warning: AnkiConnect: connection refused' }).waitFor();
-    assert.equal(await page.locator('#status').textContent(), 'AnkiConnect: unavailable; dictionary: 0 entries; translation: not configured. Warning: AnkiConnect: connection refused');
+    await page.getByRole('status').filter({ hasText: 'AnkiConnect: connection refused' }).waitFor();
+    assert.equal(await page.locator('#status').textContent(), 'AnkiConnect: connection refused');
   } finally { await browser.close(); }
 });
 
@@ -322,7 +431,7 @@ test('settings page shares appearance persistence, language and originating play
     await page.getByRole('heading', { name: 'Внешний вид', exact: true }).waitFor();
     await page.getByRole('status').filter({ hasText: 'Язык сохранён.' }).waitFor();
     const russianNav = page.getByRole('navigation', { name: 'Разделы настроек' });
-    assert.deepEqual(await russianNav.getByRole('link').allTextContents(), ['⚙Общие', '◐Внешний вид', '▤Словари', '▣Anki', '⇄Сервисы']);
+    assert.deepEqual(await russianNav.getByRole('link').allTextContents(), ['Общие', 'Сочетания клавиш', 'Внешний вид', 'Словари', 'Anki', 'Сервисы']);
     assert.equal(await page.getByRole('heading', { name: 'Словари', exact: true }).count(), 1);
     assert.equal(await page.getByRole('heading', { name: 'Сервисы', exact: true }).count(), 1);
     assert.equal(await page.getByLabel('API-ключ').count(), 1);
@@ -342,13 +451,39 @@ test('settings page shares appearance persistence, language and originating play
 });
 
 
-test('settings sidebar navigates all five sections with keyboard, scroll tracking and deep links', async () => {
+test('Anki modes, field overrides, prompts and specialist models survive a reload', async () => {
+  const { browser, page } = await launch();
+  try {
+    assert.equal(await page.locator('#shortcuts kbd').count(), 17);
+    assert.equal(await page.locator('[data-command="toggle-transcript-alt"]').textContent(), 'Ctrl+Shift+7');
+    assert.equal(await page.locator('#shortcuts kbd', { hasText: 'Alt+Shift+T' }).count(), 1);
+    assert.deepEqual(await page.locator('#anki-mode option').evaluateAll(items => items.map(i => i.value)), ['dialog','last','select','export','none']);
+    await page.locator('#anki-mode').selectOption('select');
+    await page.locator('#auto-tags').uncheck();
+    await page.getByText('Field mapping', { exact: true }).click();
+    await page.getByLabel('Expression', { exact: true }).fill('Front');
+    await page.getByLabel('ExpressionAudio', { exact: true }).fill('');
+    await page.locator('#model-options summary').click();
+    await page.locator('[name=grammarPrompt]').fill('Объясняй кратко.');
+    await page.locator('[name=phraseModels]').fill('custom/model');
+    await page.locator('#settings-form [type=submit]').click();
+    await page.waitForFunction(() => saved.enghelperSettings.ankiMode === 'select');
+    await page.reload();
+    await page.waitForFunction(() => !document.querySelector('#settings-fields').disabled);
+    assert.equal(await page.locator('#auto-tags').isChecked(), false);
+    assert.equal(await page.locator('[name=grammarPrompt]').inputValue(), 'Объясняй кратко.');
+    assert.equal(await page.locator('[name=phraseModels]').inputValue(), 'custom/model');
+    assert.deepEqual(await page.evaluate(() => saved.enghelperSettings.ankiFields), { Expression: 'Front', ExpressionAudio: '' });
+  } finally { await browser.close(); }
+});
+
+test('settings sidebar navigates all six sections with keyboard, scroll tracking and deep links', async () => {
   const { browser, page } = await launch();
   try {
     const nav = page.getByRole('navigation', { name: 'Settings sections' });
-    assert.deepEqual(await nav.getByRole('link').allTextContents(), ['⚙General', '◐Appearance', '▤Dictionaries', '▣Anki', '⇄Services']);
+    assert.deepEqual(await nav.getByRole('link').allTextContents(), ['General', 'Shortcuts', 'Appearance', 'Dictionaries', 'Anki', 'Services']);
     await page.getByLabel('Subtitle Size value', { exact: true }).waitFor();
-    for (const name of ['General', 'Appearance', 'Dictionaries', 'Anki', 'Services']) {
+    for (const name of ['General', 'Shortcuts', 'Appearance', 'Dictionaries', 'Anki', 'Services']) {
       const link = nav.getByRole('link', { name, exact: true });
       await link.focus();
       await link.press('Enter');
@@ -389,6 +524,41 @@ test('Dictionaries and Anki navigation does not jump to Services in tall windows
       await page.locator('#appearance-size-value').waitFor();
       await page.waitForFunction(id => document.querySelector('.sidebar a[aria-current]')?.hash === '#' + id, id);
       assert.ok(Math.abs((await page.locator('#' + id).boundingBox()).y - 20) < 2, `${id} deep link aligns in a tall window`);
+    }
+  } finally { await browser.close(); }
+});
+
+test('settings cards share the Typography background, blue accents and aligned fields without an active sidebar stripe', async () => {
+  const { browser, page } = await launch();
+  try {
+    await page.locator('#appearance-size').waitFor();
+    await page.locator('.sidebar a[href="#appearance"]').click();
+    await page.locator('#profile-tools summary').click();
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 740 });
+      const layout = await page.evaluate(() => {
+        const rect = selector => document.querySelector(selector).getBoundingClientRect();
+        const css = selector => getComputedStyle(document.querySelector(selector));
+        const card = rect('.appearance-settings');
+        return {
+          backgrounds: [...document.querySelectorAll('#general, #shortcuts, .appearance-settings, .preview-card, .appearance-editor .group, #dictionaries, #anki, #services')]
+            .map(element => getComputedStyle(element).backgroundColor),
+          inset: [rect('#appearance-heading').left - card.left, card.right - rect('#reset').right],
+          accent: css('#auto-tags').accentColor,
+          stripe: css('.sidebar a[aria-current]').borderLeftWidth,
+          overflow: document.documentElement.scrollWidth > innerWidth,
+          fields: ['profile-mode', 'dictionary-type', 'dictionary-file'].map(id => {
+            const field = rect('#' + id), label = rect(`label[for="${id}"]`);
+            return { centerOffset: field.top + field.height / 2 - label.top - label.height / 2, right: field.right };
+          })
+        };
+      });
+      assert.deepEqual([...new Set(layout.backgrounds)], ['rgb(21, 20, 25)']);
+      assert.ok(layout.inset.every(inset => inset >= 12));
+      assert.equal(layout.accent, 'rgb(78, 135, 173)');
+      assert.equal(layout.stripe, '0px');
+      assert.equal(layout.overflow, false);
+      if (width > 540) assert.ok(layout.fields.every(field => Math.abs(field.centerOffset) < 2 && field.right === layout.fields[0].right));
     }
   } finally { await browser.close(); }
 });
@@ -447,7 +617,7 @@ test('settings keep short controls compact while giving sliders and long content
           return {
             choices: [...document.querySelectorAll('#general > select, #services > select, #anki > input, #services > input')].map(element => ({
               ...bounds(element),
-              kind: ['settings-language', 'translation-provider'].includes(element.id) ? 'short' : 'long'
+              kind: ['settings-language', 'transcript-placement', 'translation-provider'].includes(element.id) ? 'short' : 'long'
             })),
             fields: [...document.querySelectorAll('.appearance-editor .field:not(.toggle) > .field-control')].map(element => ({
               ...bounds(element),
@@ -564,20 +734,27 @@ test('Check services uses unsaved API fields, waits for the stream and reports a
     assert.deepEqual(await page.evaluate(() => messages.at(-1)), { action: 'status', checkTranslation: true, translationSettings: { translationUrl: 'https://tokenharbor.ai/v1', openRouterKey: 'thk_unsaved', openRouterModel: 'qwen3.7-max' } });
     assert.equal(await page.evaluate(() => saved.enghelperSettings.openRouterKey), 'old-key');
     await page.evaluate(() => finishCheck({ ok: true, result: { export: true, dictionary: { count: 2 }, translationConfigured: true, translationAvailable: true } }));
-    await page.locator('#status').filter({ hasText: 'translation: available.' }).waitFor();
+    await page.locator('#status').filter({ hasText: 'All services OK.' }).waitFor();
     assert.equal(await button.isEnabled(), true);
     assert.equal(await page.locator('#status').getAttribute('data-severity'), 'info');
     await button.click();
     await page.waitForFunction(() => messages.length === 2);
     await page.evaluate(() => finishCheck({ ok: true, result: { export: true, dictionary: { count: 2 }, translationConfigured: true, translationAvailable: false, warning: 'Translation API: quota exceeded' } }));
-    await page.locator('#status').filter({ hasText: 'translation: unavailable. Warning: Translation API: quota exceeded' }).waitFor();
+    await page.locator('#status').filter({ hasText: 'Translation API: quota exceeded' }).waitFor();
+    assert.doesNotMatch(await page.locator('#status').textContent(), /translation: unavailable/);
     assert.equal(await button.isEnabled(), true);
     assert.equal(await page.locator('#status').getAttribute('data-severity'), 'warning');
     await page.getByLabel('Extension language').selectOption('ru');
     await page.getByRole('button', { name: 'Проверить сервисы', exact: true }).click();
     await page.waitForFunction(() => messages.length === 3);
     await page.evaluate(() => finishCheck({ ok: true, result: { export: true, dictionary: { count: 2 }, translationConfigured: true, translationAvailable: true } }));
-    await page.locator('#status').filter({ hasText: 'перевод: доступен.' }).waitFor();
+    await page.locator('#status').filter({ hasText: 'Все сервисы работают.' }).waitFor();
+    await page.getByRole('button', { name: 'Проверить сервисы', exact: true }).click();
+    await page.waitForFunction(() => messages.length === 4);
+    await page.evaluate(() => finishCheck({ ok: true, result: { export: false, dictionary: { count: 0 }, translationConfigured: false, translationAvailable: null, warning: 'AnkiConnect: NetworkError' } }));
+    await page.locator('#status').filter({ hasText: 'AnkiConnect: NetworkError' }).waitFor();
+    assert.doesNotMatch(await page.locator('#status').textContent(), /unavailable|entries|not configured/i);
+    assert.equal(await page.locator('#status').getAttribute('data-severity'), 'warning');
     assert.doesNotMatch(await page.locator('#status').textContent(), /thk_unsaved/);
   } finally { await browser.close(); }
 });
